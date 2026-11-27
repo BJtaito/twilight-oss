@@ -40,7 +40,7 @@ jobs:
         run: |
           if ($env:RELEASE_COMMIT -cnotmatch '^[0-9a-f]{40}$') { throw "commit must be a full lowercase 40-character SHA." }
           if ($env:RELEASE_VERSION -cnotmatch '^0\.2\.0b[0-9]+$') { throw "version must look like 0.2.0bNN." }
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
@@ -50,7 +50,9 @@ jobs:
         run: |
           $Head = (git rev-parse HEAD).Trim()
           if ($Head -cne $env:RELEASE_COMMIT) { throw "Checked-out commit does not match the requested commit." }
-          git fetch --no-tags origin main
+          # Name the branch ref explicitly: a tag called "main" must not be picked instead.
+          git fetch --no-tags origin refs/heads/main
+          if ($LASTEXITCODE -ne 0) { throw "Could not fetch the public main branch." }
           git merge-base --is-ancestor $env:RELEASE_COMMIT FETCH_HEAD
           if ($LASTEXITCODE -ne 0) { throw "The requested commit is not on the public main branch." }
           $Versions = python -c "import pathlib, re, tomllib; p = tomllib.loads(pathlib.Path('pyproject.toml').read_text(encoding='utf-8'))['project']['version']; i = re.search(r'__version__\s*=\s*[\x22\x27]([^\x22\x27]+)', pathlib.Path('backend/twilight/__init__.py').read_text(encoding='utf-8')).group(1); print(p, i)"
@@ -60,7 +62,7 @@ jobs:
             throw "pyproject.toml ($Project) and twilight.__version__ ($Package) must both equal $env:RELEASE_VERSION."
           }
           Write-Host "Building $env:RELEASE_VERSION from $Head."
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - name: Install pinned build dependencies
@@ -94,7 +96,7 @@ jobs:
           python -I -c "import sys, zipfile; names = sys.argv[1:]; missing = [f'{n}:{f}' for n in names for f in ('LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md') if f not in {e.replace(chr(92), '/') for e in zipfile.ZipFile(n).namelist()}]; sys.exit('missing notices: ' + ', '.join(missing) if missing else 0)" @($Names | ForEach-Object { Join-Path release $_ })
           if ($LASTEXITCODE -ne 0) { throw "A release archive is missing LICENSE, NOTICE or THIRD_PARTY_NOTICES.md." }
           Get-ChildItem release | Format-Table Name, Length
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: public-release
           path: release/
@@ -108,12 +110,10 @@ jobs:
     permissions:
       contents: write
     env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
       RELEASE_COMMIT: ${{ inputs.commit }}
       RELEASE_VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: public-release
           path: release
@@ -125,15 +125,23 @@ jobs:
           test "$(ls | wc -l)" -eq 4
           sha256sum --check --strict -- *.sha256
       - name: Create tag and prerelease
+        # Only this step holds the token. The tag is created on the exact commit
+        # first; an existing tag (even one made a moment ago by another run) makes
+        # the API call fail and stops the job. Assets go to a draft, the tag ref
+        # is checked again, and only then is the prerelease published.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           tag="v${RELEASE_VERSION}"
-          if gh api "repos/${GH_REPO}/git/ref/tags/${tag}" >/dev/null 2>&1; then
-            echo "::error::${tag} already exists; release a new version instead of moving it."
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            echo "::error::A release named ${tag} already exists; release a new version instead."
             exit 1
           fi
-          if gh release view "${tag}" >/dev/null 2>&1; then
-            echo "::error::A release named ${tag} already exists."
+          if ! gh api --method POST "repos/${GH_REPO}/git/refs" \
+              -f "ref=refs/tags/${tag}" -f "sha=${RELEASE_COMMIT}" >/dev/null; then
+            echo "::error::Could not create ${tag} on ${RELEASE_COMMIT} (it may already exist); not moving it."
             exit 1
           fi
           cat > notes.md <<EOF
@@ -142,14 +150,21 @@ jobs:
           Built from ${RELEASE_COMMIT}. This is a development-unsigned prerelease: verify the SHA-256 files before use. Licensed under Apache-2.0; see LICENSE, NOTICE and THIRD_PARTY_NOTICES.md inside each archive.
           EOF
           gh release create "${tag}" \
-            --target "${RELEASE_COMMIT}" \
-            --title "TWILIGHT ${RELEASE_VERSION} beta (development unsigned)" \
+            --verify-tag \
+            --draft \
             --prerelease \
+            --title "TWILIGHT ${RELEASE_VERSION} beta (development unsigned)" \
             --notes-file notes.md \
             release/*
-          tagged="$(gh api "repos/${GH_REPO}/commits/${tag}" --jq .sha)"
-          if [ "${tagged}" != "${RELEASE_COMMIT}" ]; then
-            echo "::error::${tag} points to ${tagged}, expected ${RELEASE_COMMIT}."
+          tagged="$(gh api "repos/${GH_REPO}/git/ref/tags/${tag}" --jq '.ref + " " + .object.type + " " + .object.sha')"
+          if [ "${tagged}" != "refs/tags/${tag} commit ${RELEASE_COMMIT}" ]; then
+            echo "::error::${tag} does not point directly at ${RELEASE_COMMIT}; leaving the release as a draft."
+            exit 1
+          fi
+          gh release edit "${tag}" --draft=false --prerelease
+          state="$(gh api "repos/${GH_REPO}/releases/tags/${tag}" --jq '"\(.draft) \(.prerelease) \(.assets | length)"')"
+          if [ "${state}" != "false true 4" ]; then
+            echo "::error::Published release state is '${state}', expected 'false true 4'."
             exit 1
           fi
 
@@ -163,11 +178,11 @@ jobs:
       RELEASE_COMMIT: ${{ inputs.commit }}
       RELEASE_VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.commit }}
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - name: Install pinned runtime dependencies
@@ -198,7 +213,7 @@ jobs:
           assert feed["latest_version"] == os.environ["RELEASE_VERSION"], feed["latest_version"]
           print("anonymous update check:", report["status"], "latest", feed["latest_version"])
           EOF
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: public-update-check
           path: update-check.json
