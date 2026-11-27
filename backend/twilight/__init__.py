@@ -1,7 +1,7 @@
 """TWILIGHT security analysis workbench."""
 
 __all__ = ["analyze_file"]
-__version__ = "0.2.0b54"
+__version__ = "0.2.0b55"
 
 
 def __getattr__(name: str):

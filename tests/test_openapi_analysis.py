@@ -408,6 +408,8 @@ class OpenApiAnalysisTests(unittest.TestCase):
             / "workflows"
             / "windows-package.yml"
         )
+        if not workflow_path.is_file():
+            self.skipTest("private release workflow is excluded from the public export")
         workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
         smoke_script = next(
             step["run"]

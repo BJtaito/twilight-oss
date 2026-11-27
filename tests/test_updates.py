@@ -7,6 +7,7 @@ import unittest
 import urllib.request
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from twilight.authenticode import WinTrustObservation, WinTrustSignatureObservation
 from twilight.evidence_schema import inspect_evidence_document
@@ -47,11 +48,13 @@ class _Opener:
     def __init__(self, payloads: dict[str, bytes]) -> None:
         self.payloads = payloads
         self.calls: list[str] = []
+        self.authorization: list[str | None] = []
 
     def open(self, request: urllib.request.Request, *, timeout: float):
         del timeout
         url = request.full_url
         self.calls.append(url)
+        self.authorization.append(request.get_header("Authorization"))
         if url not in self.payloads:
             raise AssertionError(f"unexpected update request: {url}")
         return _Response(self.payloads[url], url)
@@ -241,6 +244,33 @@ class UpdateTests(unittest.TestCase):
             "Twilight-windows-x64-0.1.0a75.zip",
         )
         self.assertEqual(opener.calls, [UPDATE_RELEASES_API])
+
+    def test_public_manual_download_saves_without_authentication(self):
+        opener = _Opener({UPDATE_RELEASES_API: json.dumps([_manual_release()]).encode()})
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "check.json"
+            with (
+                patch.dict("os.environ", {}, clear=True),
+                patch("twilight.updates.UPDATE_FEED_REQUIRES_TOKEN", False),
+            ):
+                client = GitHubUpdateClient(opener=opener)
+                report = check_for_updates("0.2.0b49", approve_network=True, client=client)
+                self.assertEqual(report["status"], "manual-download")
+                self.assertFalse(report["feed"]["authenticated"])
+                self.assertEqual(opener.calls, [UPDATE_RELEASES_API])
+                self.assertEqual(opener.authorization, [None])
+                self.assertEqual(
+                    report["manual_download"]["release_url"],
+                    f"{UPDATE_RELEASES_URL}/tag/v0.2.0b50",
+                )
+                self.assertTrue(write_update_json(report, output).samefile(output))
+                self.assertEqual(json.loads(output.read_text(encoding="utf-8")), report)
+                self.assertFalse(report["boundary"]["package_downloaded"])
+            with (
+                patch("twilight.updates.UPDATE_FEED_REQUIRES_TOKEN", True),
+                self.assertRaisesRegex(UpdateError, "manual download evidence is invalid"),
+            ):
+                write_update_json(report, output)
 
     def test_check_lists_new_unsigned_prerelease_but_stage_never_downloads_it(self):
         release = _manual_release()

@@ -21,6 +21,8 @@
       ".gitignore",
       "CMakeLists.txt",
       "INSTALL_TWILIGHT.bat",
+      "LICENSE",
+      "NOTICE",
       "README.md",
       "SOURCE_BUILD_LOCK.json",
       "START_TWILIGHT.bat",
@@ -153,5 +155,5 @@
     "source_archive_bytes_deterministic": true,
     "binary_reproducibility_proven": false
   },
-  "lock_digest": "ed08bd49789210a86ceae75d098a3ab4645a292ec6a22627b67f785b1f7b2797"
+  "lock_digest": "8d9590d8c444ebcd564471f178efbffa24a1b68a354b9fb0f83e521a6dd3ad88"
 }

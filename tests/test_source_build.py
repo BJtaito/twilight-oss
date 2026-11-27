@@ -149,6 +149,17 @@ class SourceBuildTests(unittest.TestCase):
             self.assertEqual(report["counts"]["verified"], 5)
             self.assertFalse((base / "SOURCE_ARCHIVE_MANIFEST.json").exists())
 
+    def test_project_source_archive_includes_license_and_notices(self):
+        root = Path(__file__).resolve().parents[1]
+        license_paths = ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md")
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "twilight-source.zip"
+            build_source_archive(root, destination)
+            with zipfile.ZipFile(destination) as archive:
+                for name in license_paths:
+                    with self.subTest(name=name):
+                        self.assertEqual(archive.read(name), (root / name).read_bytes())
+
     def test_archive_remains_valid_but_source_comparison_detects_change(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)

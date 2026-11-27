@@ -323,6 +323,15 @@ Copy-Item -LiteralPath (Join-Path $Root "TESTING_KO.md") -Destination $PackageRo
 Copy-Item -LiteralPath (Join-Path $Root "THIRD_PARTY_NOTICES.md") -Destination $PackageRoot
 Copy-Item -LiteralPath (Join-Path $Root "LICENSE") -Destination $PackageRoot
 Copy-Item -LiteralPath (Join-Path $Root "NOTICE") -Destination $PackageRoot
+$PythonBasePrefix = & $Python -c 'import sys; print(sys.base_prefix)'
+if ($LASTEXITCODE -ne 0 -or -not $PythonBasePrefix) {
+    throw "Could not locate the bundled CPython installation."
+}
+$PythonLicense = Join-Path $PythonBasePrefix "LICENSE.txt"
+if (-not (Test-Path -LiteralPath $PythonLicense -PathType Leaf)) {
+    throw "The build's CPython installation must supply LICENSE.txt."
+}
+Copy-Item -LiteralPath $PythonLicense -Destination (Join-Path $PackageRoot "requirements\licenses\cpython.txt")
 
 $PackageId = if ($ReleaseBuild) {
     "Twilight-windows-release"

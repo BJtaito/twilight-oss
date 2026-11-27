@@ -1312,3 +1312,9 @@ other.example.org:8443
   pyyaml·seclists·simplejson·yara-x·z3-solver 라이선스 원문이 있어야 합니다.
 - 기능 변경은 없습니다. 상단 버전 표시가 `0.2.0b54`인지 확인합니다.
 
+## b55 공개판 업데이트와 배포 고지
+
+- Windows ZIP과 소스 ZIP의 최상위에 `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`가 모두 있는지 확인합니다.
+- `requirements/licenses/`에 Capstone의 LLVM 고지, Qt WebEngine의 Chromium·LGPL 2.1 원문이 있어야 합니다. Windows ZIP에는 빌드에 사용한 CPython의 `cpython.txt`도 포함되어야 합니다.
+- 공개판에서 GitHub 토큰 없이 새 베타가 감지되면 수동 다운로드 안내가 표시되고, 결과 JSON을 저장한 뒤 해당 공개 릴리스 페이지를 열 수 있어야 합니다. 서명된 설치 파일을 검증하는 단계의 조건은 그대로입니다.
+

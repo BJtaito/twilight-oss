@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "twilight-security"
-version = "0.2.0b54"
+version = "0.2.0b55"
 description = "Windows-first personal security analysis workbench"
 readme = "README.md"
 license = { text = "Apache-2.0" }

@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import unittest
+import urllib.error
 import urllib.request
 from dataclasses import replace
 from pathlib import Path
@@ -243,6 +244,21 @@ class UpdateTests(unittest.TestCase):
             self.assertIsNone(opener.last_request.get_header("Authorization"))
             with self.assertRaisesRegex(UpdateError, "invalid format"):
                 GitHubUpdateClient(opener=_Opener([]), token="bad token")
+
+    def test_public_feed_http_error_links_to_releases_without_asking_for_token(self):
+        opener = _Opener([])
+        unavailable = urllib.error.HTTPError(UPDATE_RELEASES_API, 403, "Forbidden", None, None)
+        with (
+            patch.object(updates_module, "UPDATE_FEED_REQUIRES_TOKEN", False),
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(opener, "open", side_effect=unavailable) as open_release,
+            self.assertRaisesRegex(UpdateError, r"public TWILIGHT update feed \(HTTP 403\)") as error,
+        ):
+            GitHubUpdateClient(opener=opener).discover("0.1.0a72")
+
+        self.assertIn(updates_module.UPDATE_RELEASES_URL, str(error.exception))
+        self.assertNotIn("TWILIGHT_GITHUB_TOKEN", str(error.exception))
+        self.assertIsNone(open_release.call_args.args[0].get_header("Authorization"))
 
     def test_private_token_is_removed_before_signed_cdn_redirect(self):
         request = urllib.request.Request(

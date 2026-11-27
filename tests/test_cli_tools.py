@@ -261,6 +261,7 @@ class ToolCliTests(unittest.TestCase):
         )
         client = GitHubUpdateClient(opener=opener, token=fixture_token)
         with (
+            patch("twilight.updates.UPDATE_FEED_REQUIRES_TOKEN", True),
             patch("twilight.updates.GitHubUpdateClient", return_value=client),
             redirect_stderr(stderr),
         ):

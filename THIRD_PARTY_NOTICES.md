@@ -1,10 +1,10 @@
 # Third-party notices
 
 Twilight itself is licensed under the Apache License, Version 2.0 (see `LICENSE`
-and `NOTICE`). This file lists every third-party project Twilight takes code or
-data from, ships with, builds with, or connects to, with its license and how it
-is used. License texts for components that are distributed with Twilight are in
-`requirements/licenses/`.
+and `NOTICE`). This file records the third-party code, data, libraries and tools
+Twilight uses and how each is used. License texts are in `requirements/licenses/`.
+See the upstream attribution lists below for further notices about components
+built into third-party binaries.
 
 Sections:
 
@@ -79,7 +79,7 @@ included in the Windows portable package. Twilight does not modify them.
 
 | Library | Version | License | License text | Use |
 |---|---|---|---|---|
-| [Capstone](https://github.com/capstone-engine/capstone) | 5.0.9 | BSD-3-Clause | [capstone.txt](requirements/licenses/capstone.txt) | Disassembly |
+| [Capstone](https://github.com/capstone-engine/capstone) | 5.0.9 | BSD-3-Clause; LLVM portions under the University of Illinois/NCSA Open Source License | [capstone.txt](requirements/licenses/capstone.txt), [capstone-llvm.txt](requirements/licenses/capstone-llvm.txt) | Disassembly |
 | [LIEF](https://github.com/lief-project/LIEF/tree/1.0.0) | 1.0.0 | Apache-2.0 | [lief.txt](requirements/licenses/lief.txt) | ELF and Mach-O structure, loaded on demand in a separate process |
 | [pefile](https://github.com/erocarrera/pefile) | 2023.2.7 | MIT | [pefile.txt](requirements/licenses/pefile.txt) | PE parsing |
 | [YARA-X](https://github.com/VirusTotal/yara-x) | 1.24.0 | BSD-3-Clause | [yara-x.txt](requirements/licenses/yara-x.txt) | YARA rule checks |
@@ -97,10 +97,25 @@ the GNU Lesser General Public License version 3 (the LGPL incorporates the GNU
 GPL version 3, so both texts are included). In the Windows portable package
 they are shipped as separate shared libraries and Python modules inside the
 `Twilight` folder, so a user can replace them with another compatible build.
-The corresponding source is available from the Qt Project at
-https://code.qt.io/cgit/pyside/pyside-setup.git/ (tag v6.11.1) and
-https://download.qt.io/official_releases/QtForPython/. Twilight's own source
-is available under Apache-2.0.
+Sources: [Qt for Python 6.11.1](https://code.qt.io/cgit/pyside/pyside-setup.git/tree/?h=v6.11.1),
+[Qt 6.11.1 modules](https://download.qt.io/official_releases/qt/6.11/6.11.1/submodules/),
+and [Qt WebEngine 6.11.1](https://github.com/qt/qtwebengine/tree/v6.11.1).
+
+Qt WebEngine contains Chromium. Qt WebEngine 6.11.1 pins the
+[Chromium source used by Qt](https://github.com/qt/qtwebengine-chromium/tree/58c11ad487f8a237cf0ac71cc3e818b52db150df).
+See [Chromium's license](requirements/licenses/qtwebengine-chromium.txt),
+the [LGPL 2.1 text shipped with that Chromium source](requirements/licenses/qtwebengine-lgpl-2.1.txt),
+[Qt WebEngine's component attributions](https://doc.qt.io/qt-6.11/qtwebengine-licensing.html)
+and [Qt's other third-party notices](https://doc.qt.io/qt-6.11/licenses-used-in-qt.html).
+
+## CPython runtime
+
+The Windows portable package contains CPython 3.12, under the Python Software
+Foundation license and the historical licenses listed by CPython. The build
+copies `LICENSE.txt` from the same Python installation it packages into
+`requirements/licenses/cpython.txt` in the Windows ZIP, including any
+third-party notices supplied by that installation. See also
+[Python 3.12 history and licenses](https://docs.python.org/3.12/license.html).
 
 ---
 

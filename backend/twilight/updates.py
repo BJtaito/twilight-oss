@@ -564,14 +564,18 @@ class GitHubUpdateClient:
                 _validate_update_url(response.geturl())
                 payload = response.read(self.max_metadata_bytes + 1)
         except (OSError, urllib.error.URLError) as exc:
-            if (
-                isinstance(exc, urllib.error.HTTPError)
-                and exc.code in {401, 403, 404}
-            ):
-                raise _private_feed_error(
-                    "GitHub did not provide the private TWILIGHT update feed "
-                    f"(HTTP {exc.code})"
-                ) from None
+            if isinstance(exc, urllib.error.HTTPError):
+                if not UPDATE_FEED_REQUIRES_TOKEN:
+                    raise UpdateError(
+                        "GitHub did not provide the public TWILIGHT update feed "
+                        f"(HTTP {exc.code}). Try again later or open "
+                        f"{UPDATE_RELEASES_URL} in your browser."
+                    ) from None
+                if exc.code in {401, 403, 404}:
+                    raise _private_feed_error(
+                        "GitHub did not provide the private TWILIGHT update feed "
+                        f"(HTTP {exc.code})"
+                    ) from None
             raise UpdateError(
                 "could not read TWILIGHT update metadata "
                 f"({type(exc).__name__})"
@@ -1099,7 +1103,7 @@ def validate_update_document(document: Mapping[str, object]) -> None:
         if (
             schema_version != UPDATE_CHECK_SCHEMA_VERSION
             or channel != "prerelease"
-            or feed.get("authenticated") is not True
+            or (UPDATE_FEED_REQUIRES_TOKEN and feed.get("authenticated") is not True)
             or not isinstance(version, str)
             or not _is_prerelease(version)
             or feed.get("latest_version") != version
