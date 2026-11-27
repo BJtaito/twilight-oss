@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://twilight.local/schemas/plugin-manifest-1.0.json",
+  "title": "TWILIGHT Plugin Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "name",
+    "version",
+    "category",
+    "accepts",
+    "runtime",
+    "executable",
+    "risk"
+  ],
+  "properties": {
+    "$schema": {"type": "string"},
+    "schema_version": {"const": "1.0"},
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+    },
+    "name": {"type": "string", "minLength": 1},
+    "version": {"type": "string", "minLength": 1},
+    "description": {"type": "string"},
+    "category": {
+      "enum": ["reversing", "web", "pwn", "fuzzing", "forensics", "utility"]
+    },
+    "accepts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "runtime": {"enum": ["host", "wsl", "docker", "vm", "external_gui"]},
+    "executable": {"type": "string", "minLength": 1},
+    "arguments": {"type": "array", "items": {"type": "string"}, "default": []},
+    "timeout_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 86400,
+      "default": 60
+    },
+    "output_format": {"enum": ["text", "json", "jsonl"], "default": "text"},
+    "result_parser": {
+      "type": "string",
+      "enum": ["capa", "diec", "floss", "nuclei", "tshark", "zeek", "suricata"]
+    },
+    "risk": {"enum": ["read_only", "active", "executes_target", "destructive"]},
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "network": {"type": "boolean", "default": false},
+        "target_write": {"type": "boolean", "default": false},
+        "target_execution": {"type": "boolean", "default": false}
+      },
+      "default": {}
+    },
+    "environment": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+      "default": []
+    },
+    "executor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "distribution": {"type": "string", "minLength": 1, "maxLength": 128},
+        "image": {
+          "type": "string",
+          "pattern": "^[^\\s@]+@sha256:[a-f0-9]{64}$"
+        },
+        "adapter": {"type": "string", "minLength": 1, "maxLength": 128},
+        "profile": {"type": "string", "minLength": 1, "maxLength": 128},
+        "snapshot": {"type": "string", "minLength": 1, "maxLength": 128},
+        "memory_mb": {"type": "integer", "minimum": 128, "maximum": 32768},
+        "cpu_count": {"type": "integer", "minimum": 1, "maximum": 16},
+        "pids_limit": {"type": "integer", "minimum": 32, "maximum": 4096},
+        "user": {"type": "string", "pattern": "^[1-9][0-9]{0,9}:[1-9][0-9]{0,9}$"}
+      }
+    },
+    "installation": {"type": "object", "default": {}}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"runtime": {"const": "wsl"}}, "required": ["runtime"]},
+      "then": {
+        "required": ["executor"],
+        "properties": {
+          "environment": {"maxItems": 0},
+          "executor": {
+            "required": ["distribution"],
+            "properties": {
+              "image": false,
+              "adapter": false,
+              "profile": false,
+              "snapshot": false,
+              "memory_mb": false,
+              "cpu_count": false,
+              "pids_limit": false,
+              "user": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"runtime": {"const": "docker"}}, "required": ["runtime"]},
+      "then": {
+        "required": ["executor"],
+        "properties": {
+          "environment": {"maxItems": 0},
+          "executor": {
+            "required": ["image"],
+            "properties": {
+              "distribution": false,
+              "adapter": false,
+              "profile": false,
+              "snapshot": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"runtime": {"const": "vm"}}, "required": ["runtime"]},
+      "then": {
+        "required": ["executor"],
+        "properties": {
+          "environment": {"maxItems": 0},
+          "executor": {
+            "required": ["adapter", "profile", "snapshot"],
+            "properties": {
+              "distribution": false,
+              "image": false,
+              "memory_mb": false,
+              "cpu_count": false,
+              "pids_limit": false,
+              "user": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "runtime": {"enum": ["host", "external_gui"]}
+        },
+        "required": ["runtime"]
+      },
+      "then": {"not": {"required": ["executor"]}}
+    }
+  ]
+}

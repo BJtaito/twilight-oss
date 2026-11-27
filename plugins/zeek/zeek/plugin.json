@@ -1,0 +1,26 @@
+{
+  "$schema": "../../../schemas/plugin-manifest.schema.json",
+  "schema_version": "1.0",
+  "id": "zeek.zeek",
+  "name": "Zeek",
+  "version": "1.0.0",
+  "description": "PCAP·PCAPNG를 오프라인으로 읽어 Connection·DNS·HTTP·TLS·File·Notice JSON Log를 생성합니다.",
+  "category": "forensics",
+  "accepts": ["pcap", "pcapng", "network-capture"],
+  "runtime": "host",
+  "executable": "zeek",
+  "arguments": ["-C", "-r", "{target}", "LogAscii::use_json=T"],
+  "timeout_seconds": 900,
+  "output_format": "jsonl",
+  "result_parser": "zeek",
+  "risk": "read_only",
+  "permissions": {"network": false, "target_write": false, "target_execution": false},
+  "environment": [],
+  "installation": {
+    "kind": "manual",
+    "url": "https://docs.zeek.org/en/current/install.html",
+    "source_repository": "https://github.com/zeek/zeek",
+    "tested_tool_version": "7.x",
+    "license": "BSD-3-Clause"
+  }
+}

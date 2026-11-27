@@ -1,0 +1,835 @@
+{
+  "schema_version": "1.0",
+  "document_type": "twilight-evidence-schema-manifest",
+  "compatibility_policy": {
+    "unknown_document_types": "reject",
+    "unknown_future_versions": "reject",
+    "automatic_migration": false,
+    "unknown_fields": "preserve",
+    "validation_scope": "bounded structural and reference compatibility; not authenticity, safety, provenance, or chain of custody"
+  },
+  "contracts": [
+    {
+      "family": "primary-analysis",
+      "title": "Primary Analysis Evidence",
+      "document_type": null,
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "analysis_id",
+        "target_path",
+        "target_name",
+        "summary",
+        "classification",
+        "scanner_backend",
+        "evidence",
+        "findings",
+        "recommendations",
+        "limitations"
+      ]
+    },
+    {
+      "family": "integrated-analysis",
+      "title": "Integrated Analysis Evidence",
+      "document_type": null,
+      "current_version": "1.9",
+      "supported_versions": [
+        "1.0",
+        "1.1",
+        "1.2",
+        "1.3",
+        "1.4",
+        "1.5",
+        "1.6",
+        "1.7",
+        "1.8",
+        "1.9"
+      ],
+      "required_fields": [
+        "schema_version",
+        "summary",
+        "primary",
+        "plugin_results"
+      ]
+    },
+    {
+      "family": "history-entry",
+      "title": "Analysis History Entry",
+      "document_type": null,
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "id",
+        "target",
+        "status",
+        "created_at",
+        "summary"
+      ]
+    },
+    {
+      "family": "investigation-case",
+      "title": "Investigation Case",
+      "document_type": null,
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "name",
+        "analyses"
+      ]
+    },
+    {
+      "family": "investigation-report",
+      "title": "Investigation Report",
+      "document_type": "twilight-investigation-report",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "analysis_id",
+        "scope",
+        "analysis"
+      ]
+    },
+    {
+      "family": "case-handoff-report",
+      "title": "Case Handoff Report",
+      "document_type": "twilight-case-handoff-report",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "source_case",
+        "scope",
+        "case_evidence"
+      ]
+    },
+    {
+      "family": "case-integrity-report",
+      "title": "Case Integrity Report",
+      "document_type": "twilight-case-integrity-report",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "counts",
+        "artifacts"
+      ]
+    },
+    {
+      "family": "recovery-report",
+      "title": "Recovery Report",
+      "document_type": "twilight-recovery-report",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "counts",
+        "entries"
+      ]
+    },
+    {
+      "family": "workspace-retention-plan",
+      "title": "Workspace Retention Plan",
+      "document_type": "twilight-workspace-retention-plan",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "generated_at",
+        "workspace",
+        "policy",
+        "scan",
+        "protected",
+        "candidates",
+        "approval",
+        "boundary",
+        "plan_digest"
+      ]
+    },
+    {
+      "family": "workspace-retention-result",
+      "title": "Workspace Retention Result",
+      "document_type": "twilight-workspace-retention-result",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "generated_at",
+        "workspace",
+        "source_plan_digest",
+        "approval",
+        "counts",
+        "entries",
+        "boundary"
+      ]
+    },
+    {
+      "family": "workspace-index-status",
+      "title": "Workspace SQLite Index Status",
+      "document_type": "twilight-workspace-index-status",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "database_path",
+        "exists",
+        "healthy",
+        "fresh",
+        "database_schema_version",
+        "record_count",
+        "counts",
+        "indexed_at",
+        "catalog_digest",
+        "verified_count",
+        "changed_count",
+        "missing_count",
+        "message"
+      ]
+    },
+    {
+      "family": "workspace-index-list",
+      "title": "Workspace SQLite Index List",
+      "document_type": "twilight-workspace-index-list",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "workspace",
+        "catalog_digest",
+        "record_count",
+        "records",
+        "boundary"
+      ]
+    },
+    {
+      "family": "authenticode-verification",
+      "title": "Windows Authenticode Verification",
+      "document_type": "twilight-authenticode-verification",
+      "current_version": "1.6",
+      "supported_versions": [
+        "1.0",
+        "1.1",
+        "1.2",
+        "1.3",
+        "1.4",
+        "1.5",
+        "1.6"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "started_at",
+        "verified_at",
+        "target",
+        "approval",
+        "policy",
+        "adapter",
+        "verdict",
+        "boundary",
+        "limitations"
+      ]
+    },
+    {
+      "family": "fuzz-job",
+      "title": "Fuzzing Job",
+      "document_type": "twilight-fuzz-job",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "job_id",
+        "name",
+        "engine",
+        "harness_profile",
+        "status",
+        "revision",
+        "created_at",
+        "updated_at",
+        "target",
+        "limits",
+        "lifecycle",
+        "boundary"
+      ]
+    },
+    {
+      "family": "vm-agent-profile",
+      "title": "VM Agent Profile",
+      "document_type": "twilight-vm-agent-profile",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "name",
+        "adapter",
+        "adapter_sha256",
+        "profile",
+        "snapshot",
+        "agent_version",
+        "agent_sha256"
+      ]
+    },
+    {
+      "family": "vm-agent-request",
+      "title": "VM Agent Collection Request",
+      "document_type": "twilight-vm-agent-request",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "session_id",
+        "profile",
+        "snapshot",
+        "collector",
+        "duration_seconds",
+        "network_mode",
+        "target_mode",
+        "target_execution",
+        "target_sha256",
+        "host_exchange",
+        "guest_exchange",
+        "event_contract",
+        "required_attestation",
+        "request_digest"
+      ]
+    },
+    {
+      "family": "vm-agent-attestation",
+      "title": "VM Agent Adapter Attestation",
+      "document_type": "twilight-vm-agent-attestation",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "request_digest",
+        "status",
+        "target_exit_code",
+        "snapshot_restored",
+        "network_mode",
+        "original_target_mounted",
+        "target_sha256",
+        "profile",
+        "snapshot",
+        "agent_version",
+        "agent_sha256",
+        "collector",
+        "collector_started",
+        "collector_stopped",
+        "raw_events",
+        "message"
+      ]
+    },
+    {
+      "family": "vm-agent-session",
+      "title": "VM Agent Session Manifest",
+      "document_type": "twilight-vm-agent-session",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "session_id",
+        "backend",
+        "target_source",
+        "target_copy",
+        "target_size",
+        "target_sha256",
+        "execution_mode",
+        "duration_seconds",
+        "network_enabled",
+        "profile",
+        "request_path",
+        "request_digest",
+        "output_directory",
+        "created_at",
+        "security"
+      ]
+    },
+    {
+      "family": "vm-agent-result",
+      "title": "VM Agent ETW Result",
+      "document_type": "twilight-vm-agent-result",
+      "current_version": "1.1",
+      "supported_versions": [
+        "1.0",
+        "1.1"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "backend",
+        "status",
+        "message",
+        "network_enabled",
+        "events",
+        "processes",
+        "file_changes",
+        "file_io",
+        "thread_events",
+        "handle_events",
+        "limitations"
+      ]
+    },
+    {
+      "family": "dynamic-anti-debug-request",
+      "title": "Dynamic Anti-Debug Observation Request",
+      "document_type": "twilight-dynamic-anti-debug-request",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "session_id",
+        "profile",
+        "snapshot",
+        "target_sha256",
+        "duration_seconds",
+        "network_mode",
+        "observer",
+        "target_mode",
+        "observation_contract",
+        "required_attestation",
+        "request_digest"
+      ]
+    },
+    {
+      "family": "dynamic-anti-debug-attestation",
+      "title": "Dynamic Anti-Debug Observer Attestation",
+      "document_type": "twilight-dynamic-anti-debug-attestation",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "request_digest",
+        "status",
+        "target_exit_code",
+        "snapshot_restored",
+        "network_mode",
+        "original_target_mounted",
+        "target_sha256",
+        "profile",
+        "snapshot",
+        "agent_version",
+        "agent_sha256",
+        "observer",
+        "observer_started",
+        "observer_stopped",
+        "raw_observations",
+        "message"
+      ]
+    },
+    {
+      "family": "dynamic-anti-debug-result",
+      "title": "Dynamic Anti-Debug Observation Result",
+      "document_type": "twilight-dynamic-anti-debug-result",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "status",
+        "message",
+        "assessment",
+        "observation_count",
+        "rejected_observation_count",
+        "observations",
+        "findings",
+        "limitations"
+      ]
+    },
+    {
+      "family": "fuzz-corpus-entry",
+      "title": "Fuzzing Corpus Entry",
+      "document_type": "twilight-fuzz-corpus-entry",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "job_id",
+        "entry_id",
+        "created_at",
+        "origin",
+        "source_name",
+        "object",
+        "boundary"
+      ]
+    },
+    {
+      "family": "fuzz-crash",
+      "title": "Fuzzing Crash",
+      "document_type": "twilight-fuzz-crash",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "job_id",
+        "crash_id",
+        "recorded_at",
+        "engine",
+        "bucket",
+        "reported_facts",
+        "input",
+        "engine_report",
+        "triage",
+        "boundary"
+      ]
+    },
+    {
+      "family": "fuzz-verification",
+      "title": "Fuzzing Integrity Verification",
+      "document_type": "twilight-fuzz-verification",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "job_id",
+        "verified_at",
+        "healthy",
+        "counts",
+        "checks",
+        "boundary"
+      ]
+    },
+    {
+      "family": "fuzz-list",
+      "title": "Fuzzing Record List",
+      "document_type": "twilight-fuzz-list",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "record_kind",
+        "job_id",
+        "record_count",
+        "records",
+        "boundary"
+      ]
+    },
+    {
+      "family": "compatibility-report",
+      "title": "Evidence Compatibility Report",
+      "document_type": "twilight-evidence-compatibility-report",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "source",
+        "detected",
+        "compatibility",
+        "counts",
+        "checks"
+      ]
+    },
+    {
+      "family": "schema-manifest",
+      "title": "Evidence Schema Manifest",
+      "document_type": "twilight-evidence-schema-manifest",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "compatibility_policy",
+        "contracts"
+      ]
+    },
+    {
+      "family": "alpha-contract-freeze",
+      "title": "Alpha Contract Freeze",
+      "document_type": "twilight-alpha-contract-freeze",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "twilight_version",
+        "status",
+        "completed_workflows",
+        "contracts",
+        "required_gates",
+        "approval_boundary",
+        "non_claims"
+      ]
+    },
+    {
+      "family": "package-manifest",
+      "title": "Windows Package Manifest",
+      "document_type": "twilight-package-manifest",
+      "current_version": "1.2",
+      "supported_versions": [
+        "1.0",
+        "1.1",
+        "1.2"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "package_id",
+        "twilight_version",
+        "architecture",
+        "files"
+      ]
+    },
+    {
+      "family": "package-health-report",
+      "title": "Windows Package Health Report",
+      "document_type": "twilight-package-health-report",
+      "current_version": "1.5",
+      "supported_versions": [
+        "1.0",
+        "1.1",
+        "1.2",
+        "1.3",
+        "1.4",
+        "1.5"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "package",
+        "root",
+        "healthy",
+        "counts",
+        "files",
+        "boundary"
+      ]
+    },
+    {
+      "family": "package-trust-policy",
+      "title": "Windows Package Trust Policy",
+      "document_type": "twilight-package-trust-policy",
+      "current_version": "1.2",
+      "supported_versions": [
+        "1.0",
+        "1.1",
+        "1.2"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "policy_id",
+        "profile",
+        "package_id",
+        "publisher",
+        "inventory",
+        "required_signatures",
+        "release_requirements",
+        "boundary",
+        "policy_digest"
+      ]
+    },
+    {
+      "family": "update-check",
+      "title": "Trusted Update Check",
+      "document_type": "twilight-update-check",
+      "current_version": "1.2",
+      "supported_versions": [
+        "1.0",
+        "1.1",
+        "1.2"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "checked_at",
+        "status",
+        "message",
+        "current_version",
+        "channel",
+        "feed",
+        "release",
+        "approval",
+        "boundary"
+      ]
+    },
+    {
+      "family": "update-stage",
+      "title": "Trusted Update Staging",
+      "document_type": "twilight-update-stage",
+      "current_version": "1.2",
+      "supported_versions": [
+        "1.0",
+        "1.1",
+        "1.2"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "started_at",
+        "completed_at",
+        "status",
+        "message",
+        "current_version",
+        "channel",
+        "feed",
+        "release",
+        "download",
+        "trust_policy_digest",
+        "expected_trust_policy_digest",
+        "destination",
+        "package",
+        "approval",
+        "boundary"
+      ]
+    },
+    {
+      "family": "analysis-policy",
+      "title": "Analysis Policy",
+      "document_type": "twilight-analysis-policy",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "name",
+        "description",
+        "applicable_targets",
+        "options",
+        "approval_policy",
+        "policy_digest",
+        "boundary"
+      ]
+    },
+    {
+      "family": "source-build-lock",
+      "title": "Source Build Lock",
+      "document_type": "twilight-source-build-lock",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "python_version",
+        "archive",
+        "requirements",
+        "project_contract",
+        "boundary",
+        "lock_digest"
+      ]
+    },
+    {
+      "family": "source-archive-manifest",
+      "title": "Source Archive Manifest",
+      "document_type": "twilight-source-archive-manifest",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "archive_format",
+        "fixed_timestamp",
+        "source_lock_digest",
+        "dependency_profiles",
+        "dependency_lock_digest",
+        "source_tree_sha256",
+        "file_count",
+        "source_bytes",
+        "files",
+        "boundary"
+      ]
+    },
+    {
+      "family": "source-build-report",
+      "title": "Source Build Report",
+      "document_type": "twilight-source-build-report",
+      "current_version": "1.0",
+      "supported_versions": [
+        "1.0"
+      ],
+      "required_fields": [
+        "schema_version",
+        "document_type",
+        "generated_at",
+        "operation",
+        "healthy",
+        "source",
+        "profile",
+        "lock_digest",
+        "dependency_digest",
+        "artifact",
+        "counts",
+        "checks",
+        "boundary",
+        "limitations"
+      ]
+    }
+  ]
+}

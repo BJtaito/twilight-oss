@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install Linux GUI runtime
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1
+      - name: Install Python package
+        run: |
+          python -m pip install -r requirements/gui.lock
+          python -m pip install --no-deps --no-build-isolation -e .
+      - name: Verify exact GUI dependency profile
+        run: python -m twilight source-build lock-check . --profile gui --installed
+      - name: Configure native build
+        run: cmake -S . -B build -DTW_BUILD_TESTS=ON
+      - name: Build native core
+        run: cmake --build build --config Release
+      - name: Test native core
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Test Python and CFFI integration
+        run: python -m unittest discover -s tests -v
+      - name: Check generated JSON and CSV inputs with Hypothesis
+        run: |
+          python -m pip install --only-binary=:all: -r requirements/input-tests.lock
+          python -m twilight source-build lock-check . --profile input-tests --installed
+          python -m unittest discover -s tests/input_checks -v
+      - name: Test signed Authenticode identity extraction
+        if: runner.os == 'Windows'
+        shell: powershell
+        timeout-minutes: 5
+        run: .\scripts\test_windows_authenticode_identity.ps1 -Target .\build\bin\twilight_native.dll
+      - name: Test local Windows catalog signature verification
+        if: runner.os == 'Windows'
+        shell: powershell
+        timeout-minutes: 5
+        run: .\scripts\test_windows_authenticode_catalog.ps1 -Verifier python -OutputDirectory .\build\catalog-fixture
+      - name: Prove deterministic source archive bytes
+        run: |
+          python -m twilight source-build archive . build/twilight-source-one.zip
+          python -m twilight source-build archive . build/twilight-source-two.zip
+          python -c "from pathlib import Path; a=Path('build/twilight-source-one.zip').read_bytes(); b=Path('build/twilight-source-two.zip').read_bytes(); assert a == b"
+          python -m twilight source-build verify build/twilight-source-one.zip --source-root .
+      - name: Smoke test desktop GUI
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -c "from PySide6.QtWidgets import QApplication; from twilight.gui.window import TwilightMainWindow; app = QApplication([]); window = TwilightMainWindow(); assert not window.windowIcon().isNull(); assert window.case_progression_table.columnCount() == 10; assert window.case_change_table.columnCount() == 8; assert window.case_pivot_table.columnCount() == 9; assert window.case_integrity_table.columnCount() == 10; assert window.recovery_table.columnCount() == 7; assert window.retention_table.columnCount() == 7; assert window.workspace_catalog_table.columnCount() == 7; assert window.fuzz_job_table.columnCount() == 8; assert window.fuzz_corpus_table.columnCount() == 5; assert window.fuzz_crash_table.columnCount() == 7; assert window.schema_table.columnCount() == 5; assert window.schema_table.rowCount() == 38; assert window.package_health_table.columnCount() == 6; assert not window.package_trust_approval.isEnabled(); assert not window.package_revocation_network_approval.isEnabled(); window.package_signature_verify.setChecked(True); assert window.package_trust_approval.isEnabled(); assert window.package_revocation_network_approval.isEnabled(); window.package_trust_approval.setChecked(True); window.package_revocation_network_approval.setChecked(True); window.package_signature_verify.setChecked(False); assert not window.package_trust_approval.isEnabled(); assert not window.package_revocation_network_approval.isEnabled(); assert not window.package_trust_approval.isChecked(); assert not window.package_revocation_network_approval.isChecked(); assert not window.update_export_button.isEnabled(); window.update_network_approval.setChecked(True); window.update_download_approval.setChecked(True); window.update_package_trust_approval.setChecked(True); window.update_package_revocation_approval.setChecked(True); window._reset_update_approvals(); assert not window.update_network_approval.isChecked(); assert not window.update_download_approval.isChecked(); assert not window.update_package_trust_approval.isChecked(); assert not window.update_package_revocation_approval.isChecked(); assert hasattr(window, 'update_release_metadata_digest'); assert window.har_request_table.columnCount() == 12; assert window.har_redirect_table.columnCount() == 6; assert window.har_review_table.columnCount() == 8; assert window.openapi_operation_table.columnCount() == 13; assert window.openapi_security_table.columnCount() == 6; assert window.openapi_review_table.columnCount() == 8; assert window.graphql_operation_table.columnCount() == 11; assert window.graphql_field_table.columnCount() == 10; assert window.graphql_type_table.columnCount() == 6; assert window.graphql_review_table.columnCount() == 9; assert window.pe_resource_table.columnCount() == 10; assert window.pe_debug_table.columnCount() == 11; assert window.pe_rich_table.columnCount() == 4; assert window.pe_certificate_table.columnCount() == 7; assert window.pe_authenticode_table.columnCount() == 25; assert window.function_table.columnCount() == 8; assert window.block_table.columnCount() == 5; assert window.edge_table.columnCount() == 6; assert window.call_xref_table.columnCount() == 6; assert window.api_hash_table.columnCount() == 8; assert window.symbol_table.columnCount() == 10; assert window.flow_function_selector.count() == 1; assert window.pe_metadata_review_table.columnCount() == 10; assert window.activity_table.columnCount() == 11; assert window.policy_selector.count() == 5; assert hasattr(window, 'dynamic_vm_agent'); assert hasattr(window, 'dynamic_anti_debug'); assert hasattr(window, 'check_authenticode_revocation_online'); window.dynamic_vm_agent.setChecked(True); assert not window.dynamic_sandbox.isChecked(); assert window.vm_agent_profile_input.isEnabled(); assert window.dynamic_anti_debug.isEnabled(); window.dynamic_anti_debug.setChecked(True); assert window.approve_dynamic_anti_debug.isEnabled(); window.dynamic_sandbox.setChecked(True); assert not window.dynamic_vm_agent.isChecked(); assert not window.dynamic_anti_debug.isChecked(); assert not window.approve_dynamic_anti_debug.isChecked(); window.approve_network.setChecked(True); window.allow_private.setChecked(True); window.approve_risk.setChecked(True); window.approve_isolated_execution.setChecked(True); window.verify_authenticode_offline.setChecked(True); assert window.check_authenticode_revocation_online.isEnabled(); window.check_authenticode_revocation_online.setChecked(True); assert window.approve_authenticode_network.isEnabled(); window.approve_authenticode_trust.setChecked(True); window.approve_authenticode_network.setChecked(True); window.approve_dynamic_execution.setChecked(True); window.accept_sysmon_eula.setChecked(True); window.policy_selector.setCurrentIndex(window.policy_selector.findData('sandbox-observe')); window._apply_selected_policy(); assert window.dynamic_sandbox.isChecked(); assert not window.dynamic_network.isChecked(); assert not window.verify_authenticode_offline.isChecked(); assert not window.check_authenticode_revocation_online.isChecked(); assert not window.approve_network.isChecked(); assert not window.allow_private.isChecked(); assert not window.approve_risk.isChecked(); assert not window.approve_isolated_execution.isChecked(); assert not window.approve_authenticode_trust.isChecked(); assert not window.approve_authenticode_network.isChecked(); assert not window.approve_dynamic_execution.isChecked(); assert not window.approve_dynamic_anti_debug.isChecked(); assert not window.accept_sysmon_eula.isChecked(); assert window._selected_policy.name == 'Sandbox Observe'; assert not window.retention_apply_button.isEnabled(); assert not window.retention_export_button.isEnabled(); assert not window.package_export_button.isEnabled(); assert not window.schema_export_button.isEnabled(); assert not window.case_html_report_button.isEnabled(); assert not window.case_json_report_button.isEnabled(); assert not window.case_integrity_button.isEnabled(); assert window._recovery_report.get('document_type') == 'twilight-recovery-report'; assert window._schema_manifest.get('document_type') == 'twilight-evidence-schema-manifest'; window.show(); app.processEvents(); window.close()"

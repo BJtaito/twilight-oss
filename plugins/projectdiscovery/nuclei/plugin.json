@@ -1,0 +1,47 @@
+{
+  "$schema": "../../../schemas/plugin-manifest.schema.json",
+  "schema_version": "1.0",
+  "id": "projectdiscovery.nuclei",
+  "name": "Nuclei",
+  "version": "1.0.0",
+  "description": "승인된 URL에 저속 Template 기반 검사를 수행하고 Match를 검증 후보로 해석합니다.",
+  "category": "web",
+  "accepts": ["url", "web"],
+  "runtime": "host",
+  "executable": "nuclei",
+  "arguments": [
+    "-u", "{target}",
+    "-jsonl", "-silent", "-nc", "-duc", "-ni", "-no-stdin",
+    "{network_scope_guard}", "-ept", "headless,code,javascript",
+    "-rl", "5", "-c", "5", "-bs", "5",
+    "-timeout", "10", "-retries", "1", "-or", "-ot"
+  ],
+  "timeout_seconds": 1800,
+  "output_format": "jsonl",
+  "result_parser": "nuclei",
+  "risk": "active",
+  "permissions": {
+    "network": true,
+    "target_write": false,
+    "target_execution": false
+  },
+  "environment": [],
+  "installation": {
+    "kind": "github-release",
+    "url": "https://github.com/projectdiscovery/nuclei/releases",
+    "source_repository": "https://github.com/projectdiscovery/nuclei",
+    "source_tag": "v3.11.0",
+    "tested_tool_version": "3.11.0",
+    "license": "MIT",
+    "assets": {
+      "windows-amd64": {
+        "asset_name": "nuclei_3.11.0_windows_amd64.zip",
+        "executable_glob": "**/nuclei.exe"
+      },
+      "linux-amd64": {
+        "asset_name": "nuclei_3.11.0_linux_amd64.zip",
+        "executable_glob": "**/nuclei"
+      }
+    }
+  }
+}

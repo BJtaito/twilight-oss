@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.0",
+  "name": "Legacy fixture case",
+  "created_at": "2026-01-01T00:00:00+00:00",
+  "updated_at": "2026-01-01T00:00:00+00:00",
+  "analyses": [
+    {
+      "analysis_id": "fixture-case-analysis",
+      "added_at": "2026-01-01T00:00:00+00:00",
+      "target": {
+        "path": "capture.pcap",
+        "name": "capture.pcap",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "result_schema_version": "1.4",
+      "summary": "fixture",
+      "network_evidence": [],
+      "indicators": {
+        "sha256": [],
+        "domains": [],
+        "ips": [],
+        "files": [],
+        "registry": [],
+        "attack_techniques": []
+      }
+    }
+  ]
+}

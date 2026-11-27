@@ -1,0 +1,38 @@
+{
+  "document_type": "twilight-application-icon",
+  "schema_version": "1.0",
+  "application_name": "TWILIGHT",
+  "master": {
+    "path": "assets/twilight-icon.png",
+    "sha256": "00ef0b0ab918c582305e3587c9c272b438c205cf94c89aeae7fa3759422e40ee",
+    "bytes": 596255,
+    "width": 1254,
+    "height": 1254,
+    "color_type": "rgba"
+  },
+  "windows": {
+    "path": "assets/twilight.ico",
+    "sha256": "80f8ee72989b30f207f33f3e133a1f56d5e311a3b35fdda374dfe6eb1b50d2cf",
+    "bytes": 134791,
+    "sizes": [
+      256,
+      128,
+      64,
+      48,
+      32,
+      24,
+      16
+    ]
+  },
+  "product": {
+    "company_name": "TWILIGHT",
+    "product_name": "TWILIGHT Security Analysis Workbench",
+    "gui_description": "TWILIGHT Security Analysis Workbench",
+    "cli_description": "TWILIGHT Security Analysis CLI"
+  },
+  "boundary": {
+    "icon_is_publisher_authentication": false,
+    "icon_is_code_signature": false,
+    "product_metadata_is_release_trust": false
+  }
+}

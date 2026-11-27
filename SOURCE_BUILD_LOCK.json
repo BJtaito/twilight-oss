@@ -1,0 +1,157 @@
+{
+  "document_type": "twilight-source-build-lock",
+  "schema_version": "1.0",
+  "python_version": "3.12",
+  "archive": {
+    "format": "zip-stored",
+    "timestamp": "2020-01-01T00:00:00Z",
+    "roots": [
+      ".github",
+      "assets",
+      "backend",
+      "docs",
+      "native",
+      "plugins",
+      "requirements",
+      "schemas",
+      "scripts",
+      "tests"
+    ],
+    "files": [
+      ".gitignore",
+      "CMakeLists.txt",
+      "INSTALL_TWILIGHT.bat",
+      "README.md",
+      "SOURCE_BUILD_LOCK.json",
+      "START_TWILIGHT.bat",
+      "TESTING_KO.md",
+      "THIRD_PARTY_NOTICES.md",
+      "pyproject.toml"
+    ],
+    "excluded_directories": [
+      ".mypy_cache",
+      ".pytest_cache",
+      ".ruff_cache",
+      ".venv",
+      "__pycache__",
+      "artifacts",
+      "build",
+      "dist",
+      "node_modules",
+      "user-data",
+      "venv",
+      "workspaces"
+    ],
+    "excluded_names": [
+      ".DS_Store",
+      "Thumbs.db"
+    ],
+    "excluded_suffixes": [
+      ".log",
+      ".pyc",
+      ".pyo",
+      ".tmp",
+      ".zip"
+    ]
+  },
+  "requirements": {
+    "runtime": {
+      "file": "requirements/runtime.lock",
+      "packages": [
+        {"name": "capstone", "version": "5.0.9"},
+        {"name": "cffi", "version": "1.17.1"},
+        {"name": "lief", "version": "1.0.0"},
+        {"name": "pefile", "version": "2023.2.7"},
+        {"name": "pycparser", "version": "2.22"},
+        {"name": "PyYAML", "version": "6.0.2"},
+        {"name": "simplejson", "version": "4.3.0"},
+        {"name": "yara-x", "version": "1.24.0"},
+        {"name": "z3-solver", "version": "4.13.4.0"}
+      ]
+    },
+    "gui": {
+      "file": "requirements/gui.lock",
+      "packages": [
+        {"name": "capstone", "version": "5.0.9"},
+        {"name": "cffi", "version": "1.17.1"},
+        {"name": "lief", "version": "1.0.0"},
+        {"name": "pefile", "version": "2023.2.7"},
+        {"name": "pycparser", "version": "2.22"},
+        {"name": "PySide6", "version": "6.11.1"},
+        {"name": "PySide6_Addons", "version": "6.11.1"},
+        {"name": "PySide6_Essentials", "version": "6.11.1"},
+        {"name": "PyYAML", "version": "6.0.2"},
+        {"name": "setuptools", "version": "75.8.0"},
+        {"name": "shiboken6", "version": "6.11.1"},
+        {"name": "simplejson", "version": "4.3.0"},
+        {"name": "wheel", "version": "0.45.1"},
+        {"name": "yara-x", "version": "1.24.0"},
+        {"name": "z3-solver", "version": "4.13.4.0"}
+      ]
+    },
+    "windows-build": {
+      "file": "requirements/windows-build.lock",
+      "packages": [
+        {"name": "altgraph", "version": "0.17.4"},
+        {"name": "capstone", "version": "5.0.9"},
+        {"name": "cffi", "version": "1.17.1"},
+        {"name": "lief", "version": "1.0.0"},
+        {"name": "packaging", "version": "24.2"},
+        {"name": "pefile", "version": "2023.2.7"},
+        {"name": "pycparser", "version": "2.22"},
+        {"name": "PyInstaller", "version": "6.11.1"},
+        {"name": "pyinstaller-hooks-contrib", "version": "2025.1"},
+        {"name": "PySide6", "version": "6.11.1"},
+        {"name": "PySide6_Addons", "version": "6.11.1"},
+        {"name": "PySide6_Essentials", "version": "6.11.1"},
+        {"name": "PyYAML", "version": "6.0.2"},
+        {"name": "pywin32-ctypes", "version": "0.2.3"},
+        {"name": "setuptools", "version": "75.8.0"},
+        {"name": "shiboken6", "version": "6.11.1"},
+        {"name": "simplejson", "version": "4.3.0"},
+        {"name": "wheel", "version": "0.45.1"},
+        {"name": "yara-x", "version": "1.24.0"},
+        {"name": "z3-solver", "version": "4.13.4.0"}
+      ]
+    },
+    "input-tests": {
+      "file": "requirements/input-tests.lock",
+      "packages": [
+        {"name": "hypothesis", "version": "6.170.17"},
+        {"name": "sortedcontainers", "version": "2.4.0"}
+      ]
+    }
+  },
+  "project_contract": {
+    "requires_python": ">=3.12",
+    "build_system_requires": [
+      "setuptools>=75",
+      "wheel"
+    ],
+    "runtime_dependencies": [
+      "cffi>=1.17,<2",
+      "capstone>=5.0.9,<6",
+      "lief==1.0.0",
+      "pefile>=2023.2.7,<2024",
+      "PyYAML>=6.0.2,<7",
+      "simplejson>=4.3,<5",
+      "yara-x>=1.24,<2",
+      "z3-solver>=4.13.4,<5"
+    ],
+    "gui_dependencies": [
+      "PySide6>=6.8,<7"
+    ],
+    "build_dependencies": [
+      "pyinstaller>=6.11,<7"
+    ]
+  },
+  "boundary": {
+    "exact_versions_locked": true,
+    "additional_distributions_rejected": false,
+    "artifact_hashes_locked": false,
+    "publisher_signatures_verified": false,
+    "source_archive_bytes_deterministic": true,
+    "binary_reproducibility_proven": false
+  },
+  "lock_digest": "ed08bd49789210a86ceae75d098a3ab4645a292ec6a22627b67f785b1f7b2797"
+}

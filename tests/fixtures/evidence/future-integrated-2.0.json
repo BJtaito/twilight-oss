@@ -1,0 +1,23 @@
+{
+  "schema_version": "2.0",
+  "summary": "unsupported future fixture",
+  "primary": {
+    "schema_version": "1.0",
+    "analysis_id": "future",
+    "target_path": "future.bin",
+    "target_name": "future.bin",
+    "started_at": "future",
+    "finished_at": "future",
+    "summary": "future",
+    "classification": {
+      "family": "future",
+      "kind": "future"
+    },
+    "scanner_backend": "future",
+    "evidence": [],
+    "findings": [],
+    "recommendations": [],
+    "limitations": []
+  },
+  "plugin_results": []
+}

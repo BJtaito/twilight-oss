@@ -1,0 +1,1334 @@
+name: Windows test package
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "assets/**"
+      - "native/**"
+      - "plugins/**"
+      - "requirements/**"
+      - "schemas/**"
+      - "SOURCE_BUILD_LOCK.json"
+      - "THIRD_PARTY_NOTICES.md"
+      - "LICENSE"
+      - "NOTICE"
+      - "scripts/build_windows_portable.ps1"
+      - "scripts/install_windows_portable.ps1"
+      - "scripts/test_windows_authenticode_identity.ps1"
+      - "START_TWILIGHT.bat"
+      - "INSTALL_TWILIGHT.bat"
+      - "TESTING_KO.md"
+      - "pyproject.toml"
+      - ".github/workflows/windows-package.yml"
+  push:
+    branches: [main]
+    # Packaged inputs only: a docs-only merge keeps the version and must not
+    # try to republish an existing tag. Version bumps always touch backend/**,
+    # so testing notes and this workflow file are left out on purpose.
+    paths:
+      - "backend/**"
+      - "assets/**"
+      - "native/**"
+      - "plugins/**"
+      - "requirements/**"
+      - "schemas/**"
+      - "SOURCE_BUILD_LOCK.json"
+      - "THIRD_PARTY_NOTICES.md"
+      - "LICENSE"
+      - "NOTICE"
+      - "scripts/build_windows_portable.ps1"
+      - "scripts/install_windows_portable.ps1"
+      - "scripts/test_windows_authenticode_identity.ps1"
+      - "START_TWILIGHT.bat"
+      - "INSTALL_TWILIGHT.bat"
+      - "pyproject.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install package and packager
+        run: |
+          python -m pip install -r requirements/windows-build.lock
+          python -m pip install --no-deps --no-build-isolation -e .
+      - name: Verify exact Windows-build dependency profile
+        run: python -m twilight source-build lock-check . --profile windows-build --installed
+      - name: Test Python code
+        run: python -m unittest discover -s tests -v
+      - name: Confirm release signing gate fails closed without publisher inputs
+        shell: powershell
+        run: |
+          try {
+            .\scripts\build_windows_portable.ps1 `
+              -OutputDirectory artifacts-invalid-release `
+              -TrustProfile authenticode-release
+            throw "Release build unexpectedly accepted missing signing inputs."
+          } catch {
+            if ($_.Exception.Message -notmatch "thumbprint") {
+              throw
+            }
+          }
+          if (Test-Path -LiteralPath ".\artifacts-invalid-release") {
+            throw "Rejected release build created an output directory."
+          }
+      - name: Build portable ZIP
+        shell: powershell
+        run: .\scripts\build_windows_portable.ps1 -OutputDirectory artifacts
+      - name: Test packaged signed Authenticode identity extraction
+        shell: powershell
+        timeout-minutes: 5
+        run: |
+          $Packages = @(Get-ChildItem -LiteralPath ".\artifacts" -Directory | Where-Object { $_.Name -like "Twilight-windows-x64-*" })
+          if ($Packages.Count -ne 1) { throw "Expected exactly one versioned Windows package directory." }
+          $Doctor = Join-Path $Packages[0].FullName "TwilightCLI\TwilightCLI.exe"
+          if (-not (Test-Path -LiteralPath $Doctor)) { throw "Packaged doctor is missing." }
+          & .\scripts\test_windows_authenticode_identity.ps1 `
+            -Target $Doctor `
+            -Verifier $Doctor `
+            -VerifierIsTwilightExecutable
+          if ($LASTEXITCODE -ne 0) { throw "Packaged signer identity fixture failed." }
+      - name: Test packaged local catalog signature verification
+        shell: powershell
+        timeout-minutes: 5
+        run: |
+          $Packages = @(Get-ChildItem -LiteralPath ".\artifacts" -Directory | Where-Object { $_.Name -like "Twilight-windows-x64-*" })
+          if ($Packages.Count -ne 1) { throw "Expected exactly one versioned Windows package directory." }
+          $Doctor = Join-Path $Packages[0].FullName "TwilightCLI\TwilightCLI.exe"
+          & .\scripts\test_windows_authenticode_catalog.ps1 `
+            -Verifier $Doctor `
+            -OutputDirectory ".\artifacts\catalog-fixture" `
+            -VerifierIsTwilightExecutable
+          if ($LASTEXITCODE -ne 0) { throw "Packaged catalog signature fixture failed." }
+      - name: Smoke-test package lifecycle, CLI, GUI, and native scanner
+        shell: powershell
+        run: |
+          $Packages = @(Get-ChildItem -LiteralPath ".\artifacts" -Directory | Where-Object { $_.Name -like "Twilight-windows-x64-*" })
+          if ($Packages.Count -ne 1) { throw "Expected exactly one versioned Windows package directory." }
+          $PackageRoot = $Packages[0].FullName
+          $Doctor = Join-Path $PackageRoot "TwilightCLI\TwilightCLI.exe"
+          if (-not (Test-Path -LiteralPath $Doctor)) { throw "Packaged doctor is missing." }
+          $GuiExecutable = Join-Path $PackageRoot "Twilight\Twilight.exe"
+          $IconPath = Join-Path $PackageRoot "assets\twilight.ico"
+          if (
+            -not (Test-Path -LiteralPath $GuiExecutable -PathType Leaf) -or
+            -not (Test-Path -LiteralPath $IconPath -PathType Leaf)
+          ) {
+            throw "Packaged GUI or application icon is missing."
+          }
+          $ExpectedProduct = "TWILIGHT Security Analysis Workbench"
+          $ExpectedVersion = "0.2.0b54"
+          $GuiVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($GuiExecutable)
+          $CliVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($Doctor)
+          if (
+            $GuiVersion.CompanyName -ne "TWILIGHT" -or
+            $GuiVersion.ProductName -ne $ExpectedProduct -or
+            $GuiVersion.ProductVersion -ne $ExpectedVersion -or
+            $GuiVersion.FileDescription -ne $ExpectedProduct -or
+            $GuiVersion.OriginalFilename -ne "Twilight.exe" -or
+            $CliVersion.CompanyName -ne "TWILIGHT" -or
+            $CliVersion.ProductName -ne $ExpectedProduct -or
+            $CliVersion.ProductVersion -ne $ExpectedVersion -or
+            $CliVersion.FileDescription -ne "TWILIGHT Security Analysis CLI" -or
+            $CliVersion.OriginalFilename -ne "TwilightCLI.exe"
+          ) {
+            throw "Packaged Windows product and version resources do not match $ExpectedVersion."
+          }
+          & $Doctor fuzz self-test
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Analysis Policy input tests failed." }
+          $CrashReportOne = Join-Path $env:RUNNER_TEMP "twilight-report-one.log"
+          $CrashReportTwo = Join-Path $env:RUNNER_TEMP "twilight-report-two.log"
+          $ReportText = @'
+          ERROR: LeakSanitizer: detected memory leaks
+              #0 0x1234 in allocate_sample /src/sample.c:4
+          '@
+          Set-Content -LiteralPath $CrashReportOne -Value $ReportText -Encoding ascii
+          Set-Content -LiteralPath $CrashReportTwo -Value ($ReportText.Replace("0x1234", "0x5678")) -Encoding unicode
+          $CrashTriageJson = & $Doctor fuzz report-triage $CrashReportOne $CrashReportTwo --json
+          if ($LASTEXITCODE -ne 0) { throw "Packaged crash report triage failed." }
+          $CrashTriage = ($CrashTriageJson -join "`n") | ConvertFrom-Json
+          if (-not $CrashTriage.complete -or $CrashTriage.classified_count -ne 2 -or
+              $CrashTriage.buckets.Count -ne 1 -or $CrashTriage.buckets[0].count -ne 2 -or
+              $CrashTriage.buckets[0].crash_type -ne "memory-leak" -or
+              $CrashTriage.buckets[0].representative_file -ne "twilight-report-one.log" -or
+              $CrashTriage.buckets[0].user_frames.Count -ne 1 -or
+              $CrashTriage.buckets[0].user_frames[0] -ne "allocate_sample (sample.c:4)") {
+            throw "Packaged crash report triage did not group the sample reports."
+          }
+          Write-Host "Packaged crash report triage: 2 classified, 1 group with a representative file and user frame."
+          $CasrSample = Join-Path $env:RUNNER_TEMP "twilight-casr-example.casrep"
+          '{"ExecutablePath":"/local/demo","CrashSeverity":{"ShortDescription":"MemoryLeak"},"Stacktrace":["#0 example"]}' |
+            Set-Content -LiteralPath $CasrSample -Encoding UTF8
+          $CasrJson = & $Doctor fuzz casr-import $CasrSample --json
+          if ($LASTEXITCODE -ne 0) { throw "Packaged CASR report import failed." }
+          $Casr = ($CasrJson -join "`n") | ConvertFrom-Json
+          if ($Casr.program -ne "demo" -or $Casr.frame_count -ne 1 -or $Casr.reported_type -ne "MemoryLeak" -or
+              -not (Test-Path -LiteralPath (Join-Path $PackageRoot "THIRD_PARTY_NOTICES.md") -PathType Leaf)) {
+            throw "Packaged CASR report import did not preserve the expected fields."
+          }
+          Write-Host "Packaged CASR report import: existing JSON read without CASR."
+          $HarnessJson = & $Doctor fuzz harness parse_header --input-adapter file --json
+          if ($LASTEXITCODE -ne 0) { throw "Packaged harness generation failed." }
+          $Harness = ($HarnessJson -join "`n") | ConvertFrom-Json
+          if ($Harness.harness_filename -ne "harness.c" -or $Harness.harness_source -notmatch "GetTempFileNameA" -or
+              $Harness.written.Count -ne 0) {
+            throw "Packaged harness generation did not return the expected text."
+          }
+          $Dictionary = (& $Doctor fuzz dictionary --preset png) -join "`n"
+          if ($LASTEXITCODE -ne 0 -or $Dictionary -notmatch [regex]::Escape('header_png="\x89PNG')) {
+            throw "Packaged AFL++ dictionary preset is missing."
+          }
+          Write-Host "Packaged harness and dictionary: text only, PNG preset bundled."
+          $ExePlan = ((& $Doctor fuzz exe-plan viewer.exe --target-offset 0x1270 --json) -join "`n") | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $ExePlan.fuzz_command -notmatch "-target_offset 0x1270" -or $ExePlan.written.Count -ne 0) {
+            throw "Packaged EXE fuzzing plan did not return the expected commands."
+          }
+          Write-Host "Packaged EXE fuzzing plan: WinAFL commands generated as text."
+          $ScopeFile = Join-Path $env:RUNNER_TEMP "twilight-scope.txt"
+          Set-Content -LiteralPath $ScopeFile -Value "example.com`n!admin.example.com" -Encoding utf8
+          & $Doctor web scope-check --scope $ScopeFile https://admin.example.com/ | Out-Null
+          if ($LASTEXITCODE -ne 1) { throw "Packaged scope check did not flag an excluded host." }
+          & $Doctor analyze https://admin.example.com/ --approve-network --scope $ScopeFile
+          if ($LASTEXITCODE -eq 0) { throw "Packaged analysis did not refuse an out-of-scope URL." }
+          Write-Host "Packaged bug bounty scope: excluded host refused before any request."
+          $HarA = Join-Path $env:RUNNER_TEMP "twilight-a.har"
+          $HarB = Join-Path $env:RUNNER_TEMP "twilight-b.har"
+          Set-Content -LiteralPath $HarA -Encoding utf8 -Value '{"log":{"entries":[{"request":{"method":"GET","url":"https://app.example.com/api/me"},"response":{"status":200,"content":{"text":"{\"id\":1}"}}}]}}'
+          Set-Content -LiteralPath $HarB -Encoding utf8 -Value '{"log":{"entries":[{"request":{"method":"GET","url":"https://app.example.com/api/me"},"response":{"status":200,"content":{"text":"{\"id\":\"1\",\"email\":\"x@example.com\"}"}}}]}}'
+          $Shape = ((& $Doctor web json-diff $HarA $HarB --origin https://app.example.com --path /api/me --json) -join "`n") | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or @($Shape.rows).Count -ne 2 -or (($Shape | ConvertTo-Json -Depth 8) -match "x@example.com")) {
+            throw "Packaged JSON structure comparison did not return paths without values."
+          }
+          Write-Host "Packaged JSON structure comparison: paths and types only."
+          $LeakReport = Join-Path $env:RUNNER_TEMP "twilight-leaks.json"
+          Set-Content -LiteralPath $LeakReport -Encoding utf8 -Value '[{"RuleID":"github-pat","File":"poc/req.txt","StartLine":4,"EndLine":4,"Secret":"FAKE-SECRET-VALUE"}]'
+          $LeakOutput = (& $Doctor web leak-report $LeakReport) -join "`n"
+          if ($LASTEXITCODE -ne 1 -or $LeakOutput -notmatch "github-pat" -or $LeakOutput -match "FAKE-SECRET-VALUE") {
+            throw "Packaged leak report import did not keep only rule, file and line."
+          }
+          Write-Host "Packaged leak report import: values dropped."
+          $ApiChanges = Join-Path $env:RUNNER_TEMP "twilight-api-changes.json"
+          Set-Content -LiteralPath $ApiChanges -Encoding utf8 -Value '[{"id":"api-security-removed","level":3,"operation":"GET","path":"/api/admin","text":"removed","source":"C:/specs/new.yaml"}]'
+          $ApiOutput = (& $Doctor web api-changes $ApiChanges) -join "`n"
+          if ($LASTEXITCODE -ne 0 -or $ApiOutput -notmatch "api-security-removed" -or $ApiOutput -match "C:/specs") {
+            throw "Packaged oasdiff changelog import did not list the change without its source."
+          }
+          Write-Host "Packaged oasdiff changelog import: security change listed, source dropped."
+          $InventoryPath = Join-Path $env:RUNNER_TEMP "twilight-asset-inventory.json"
+          Set-Content -LiteralPath $InventoryPath -Encoding utf8 -Value '{"schema_version":1,"assets":[{"id":"asset#8051","type":"web"},{"id":"asset#8051","type":"web"},{"id":"asset#8052","type":"api"}]}'
+          $InventoryOutput = (& $Doctor web asset-inventory $InventoryPath --json) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "Packaged CLI did not accept the de-identified asset inventory." }
+          $Inventory = $InventoryOutput | ConvertFrom-Json
+          if (
+            $Inventory.input_rows -ne 3 -or $Inventory.unique_assets -ne 2 -or
+            $Inventory.duplicate_rows -ne 1 -or $Inventory.by_type.web -ne 1 -or
+            $Inventory.assets[0].label -ne "asset#1" -or $Inventory.assets[0].occurrences -ne 2 -or
+            $InventoryOutput -match "asset#805[12]"
+          ) {
+            throw "Packaged asset inventory did not deduplicate and relabel the supplied rows."
+          }
+          $ReconPath = Join-Path $env:RUNNER_TEMP "twilight-recon.txt"
+          $ReconInventory = Join-Path $env:RUNNER_TEMP "twilight-recon-inventory.json"
+          Set-Content -LiteralPath $ReconPath -Encoding utf8 -Value @(
+            '{"host":"a.recon-smoke.example","source":"crtsh"}',
+            '{"host":"a.recon-smoke.example","source":"other"}',
+            '{"url":"https://api.recon-smoke.example/v1?token=abc","status_code":200}',
+            'other.recon-smoke.test:8443'
+          )
+          $ReconOutput = (& $Doctor web recon-import $ReconPath --output $ReconInventory --json) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "Packaged CLI did not convert the recon output." }
+          $Recon = $ReconOutput | ConvertFrom-Json
+          $ReconSaved = Get-Content -LiteralPath $ReconInventory -Raw
+          if (
+            $Recon.converted_rows -ne 4 -or $Recon.inventory.unique_assets -ne 3 -or
+            $Recon.inventory.by_type.service -ne 1 -or $Recon.inventory.assets[0].occurrences -ne 2 -or
+            $ReconOutput -match "recon-smoke|token" -or $ReconSaved -match "recon-smoke|token"
+          ) {
+            throw "Packaged recon import did not convert the rows to new labels without original values."
+          }
+          Write-Host "Packaged recon import: 4 rows converted to 3 labels, original values dropped."
+          # Run from the portable directory so the checkout is not an extra plugin root.
+          Push-Location -LiteralPath $PackageRoot
+          try {
+            $DieJson = & $Doctor plugins inspect horsicq.die --json
+            $DieExit = $LASTEXITCODE
+          } finally {
+            Pop-Location
+          }
+          if ($DieExit -ne 0) { throw "Packaged Detect It Easy manifest could not be loaded." }
+          $Die = ($DieJson -join "`n") | ConvertFrom-Json
+          $DieManifest = Join-Path $PackageRoot "plugins\horsicq\die\plugin.json"
+          if ($Die.risk -ne "read_only" -or $Die.installation.kind -ne "manual" -or
+              $Die.result_parser -ne "diec" -or $Die.source_path -ne $DieManifest -or
+              -not (Test-Path -LiteralPath (Join-Path $PackageRoot "THIRD_PARTY_NOTICES.md") -PathType Leaf)) {
+            throw "Packaged Detect It Easy configuration lost its manual static inspection contract."
+          }
+          Write-Host "Packaged Detect It Easy manifest: manual static inspection."
+          $LayoutSample = Join-Path $env:RUNNER_TEMP "twilight-layout-example.macho"
+          [byte[]] $MachHeader = (0xcf,0xfa,0xed,0xfe,7,0,0,1,3,0,0,0,1,0,0,0) + (@(0) * 16)
+          [IO.File]::WriteAllBytes($LayoutSample, $MachHeader)
+          $LayoutJson = & $Doctor binary-layout $LayoutSample --json
+          if ($LASTEXITCODE -ne 0) { throw "Packaged LIEF layout reader failed." }
+          $Layout = ($LayoutJson -join "`n") | ConvertFrom-Json
+          if ($Layout.format -ne "Mach-O" -or $Layout.slices[0].architecture -ne "X86_64" -or
+              $Layout.slices[0].bits -ne 64 -or
+              -not (Test-Path -LiteralPath (Join-Path $PackageRoot "THIRD_PARTY_NOTICES.md") -PathType Leaf)) {
+            throw "Packaged LIEF reader did not report the expected Mach-O header."
+          }
+          Write-Host "Packaged LIEF layout: inert Mach-O header read successfully."
+          & $Doctor fuzz pe-self-test
+          if ($LASTEXITCODE -ne 0) { throw "Packaged PE input tests failed." }
+          $PeJson = & $Doctor pe-check $Doctor --json
+          if ($LASTEXITCODE -ne 0) { throw "Packaged PE readers did not agree on the CLI executable." }
+          $PeResult = ($PeJson -join "`n") | ConvertFrom-Json
+          $ExpectedPeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Doctor).Hash.ToLowerInvariant()
+          $PeMachine = $PeResult.fields | Where-Object { $_.field -eq "machine" }
+          if ($PeResult.status -ne "agree" -or $PeResult.file_sha256 -ne $ExpectedPeHash -or
+              $PeMachine.twilight -ne 34404 -or $PeMachine.pefile -ne 34404) {
+            throw "Packaged PE result does not describe the bundled x64 CLI executable."
+          }
+          Write-Host "Packaged PE check: both readers agreed on TwilightCLI.exe."
+          foreach ($Format in @("json", "jsonl", "csv", "tsv")) {
+            & $Doctor fuzz sample-test $Format
+            if ($LASTEXITCODE -ne 0) { throw "Packaged $Format document input tests failed." }
+            & $Doctor fuzz sample-test $Format --example seclists-html-table
+            if ($LASTEXITCODE -ne 0) { throw "Packaged $Format SecLists example failed." }
+          }
+          foreach ($Notice in @("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md")) {
+            if (-not (Test-Path -LiteralPath (Join-Path $PackageRoot $Notice) -PathType Leaf)) {
+              throw "Packaged notice is missing: $Notice"
+            }
+          }
+          foreach ($License in @(
+            "simplejson.txt", "yara-x.txt", "seclists.txt", "pefile.txt", "lief.txt", "capstone.txt",
+            "z3-solver.txt", "pyyaml.txt", "cffi.txt", "pycparser.txt", "pyinstaller.txt",
+            "pyside6-lgpl-3.0.txt", "pyside6-gpl-3.0.txt"
+          )) {
+            if (-not (Test-Path -LiteralPath (Join-Path $PackageRoot "requirements\licenses\$License") -PathType Leaf)) {
+              throw "Packaged license is missing: $License"
+            }
+          }
+          $YaraSamplePath = Join-Path $PackageRoot "assets\yara-example\sample.txt"
+          $YaraRulePath = Join-Path $PackageRoot "assets\yara-example\sample.yar"
+          $YaraScanJson = & $Doctor yara $YaraSamplePath --rules $YaraRulePath --json
+          if ($LASTEXITCODE -ne 0) { throw "Packaged YARA-X check failed." }
+          $YaraScan = ($YaraScanJson -join "`n") | ConvertFrom-Json
+          if ($YaraScan.match_count -ne 1 -or $YaraScan.matches[0].name -ne "TwilightExample") {
+            throw "Packaged YARA-X did not detect the demonstration marker."
+          }
+          Write-Host "Packaged YARA-X matched TwilightExample."
+          $YaraFolder = Join-Path $env:RUNNER_TEMP "twilight-yara-folder"
+          $YaraNested = Join-Path $YaraFolder "nested"
+          New-Item -ItemType Directory -Path $YaraNested -Force | Out-Null
+          Copy-Item -LiteralPath $YaraSamplePath -Destination (Join-Path $YaraNested "match.txt")
+          Set-Content -LiteralPath (Join-Path $YaraFolder "other.txt") -Value "Ordinary text" -Encoding ascii
+          $YaraBatchJson = & $Doctor yara $YaraFolder --rules $YaraRulePath --folder --recursive --json
+          if ($LASTEXITCODE -ne 0) { throw "Packaged YARA-X folder check failed." }
+          $YaraBatch = ($YaraBatchJson -join "`n") | ConvertFrom-Json
+          $YaraHits = @($YaraBatch.entries | Where-Object { $_.status -eq "matched" })
+          if (-not $YaraBatch.complete -or $YaraBatch.files_scanned -ne 2 -or $YaraHits.Count -ne 1 -or
+              $YaraHits[0].relative_path -ne "nested/match.txt") {
+            throw "Packaged YARA-X folder check did not preserve file outcomes."
+          }
+          Write-Host "Packaged YARA-X folder scan: 2 scanned, 1 matched."
+          Add-Type -AssemblyName System.Drawing
+          function Get-IconPngDigest {
+            param([Drawing.Icon]$Icon)
+            $Bitmap = $Icon.ToBitmap()
+            $Stream = [IO.MemoryStream]::new()
+            $Hasher = [Security.Cryptography.SHA256]::Create()
+            try {
+              $Bitmap.Save($Stream, [Drawing.Imaging.ImageFormat]::Png)
+              return (
+                $Hasher.ComputeHash($Stream.ToArray()) |
+                  ForEach-Object { $_.ToString("x2") }
+              ) -join ""
+            } finally {
+              $Hasher.Dispose()
+              $Stream.Dispose()
+              $Bitmap.Dispose()
+              $Icon.Dispose()
+            }
+          }
+          $ExpectedIconDigest = Get-IconPngDigest ([Drawing.Icon]::new($IconPath, 32, 32))
+          $GuiIconDigest = Get-IconPngDigest ([Drawing.Icon]::ExtractAssociatedIcon($GuiExecutable))
+          $CliIconDigest = Get-IconPngDigest ([Drawing.Icon]::ExtractAssociatedIcon($Doctor))
+          if (
+            $GuiIconDigest -ne $ExpectedIconDigest -or
+            $CliIconDigest -ne $ExpectedIconDigest
+          ) {
+            throw "Packaged executables do not embed the measured TWILIGHT icon."
+          }
+
+          $AnalyzeHelp = (& $Doctor analyze --help | Out-String)
+          if (
+            $LASTEXITCODE -ne 0 -or
+            $AnalyzeHelp -notmatch "--dynamic-vm-agent" -or
+            $AnalyzeHelp -notmatch "--vm-agent-profile" -or
+            $AnalyzeHelp -notmatch "--dynamic-anti-debug" -or
+            $AnalyzeHelp -notmatch "--approve-dynamic-anti-debug"
+          ) {
+            throw "Packaged CLI is missing the VM Agent or dynamic Anti-Debug options."
+          }
+          $VmProfile = ".\artifacts\package-smoke-vm-agent-profile.json"
+          [ordered]@{
+            document_type = "twilight-vm-agent-profile"
+            schema_version = "1.0"
+            name = "package-smoke"
+            adapter = $Doctor
+            adapter_sha256 = (Get-FileHash -LiteralPath $Doctor -Algorithm SHA256).Hash.ToLowerInvariant()
+            profile = "not-executed"
+            snapshot = "not-executed"
+            agent_version = "not-executed"
+            agent_sha256 = ("0" * 64)
+          } | ConvertTo-Json | Set-Content -LiteralPath $VmProfile -Encoding utf8
+          $VmProfileSchema = ".\artifacts\package-smoke-vm-agent-profile-schema.json"
+          & $Doctor schema-check $VmProfile --json-report $VmProfileSchema
+          if ($LASTEXITCODE -ne 0) { throw "Packaged VM Agent Profile schema check failed." }
+          $VmProfileCompatibility = Get-Content -LiteralPath $VmProfileSchema -Raw | ConvertFrom-Json
+          if ($VmProfileCompatibility.detected.family -ne "vm-agent-profile" -or -not $VmProfileCompatibility.compatibility.compatible) {
+            throw "Packaged schema checker did not accept the VM Agent Profile contract."
+          }
+          $AntiDebugResult = ".\artifacts\package-smoke-dynamic-anti-debug-result.json"
+          [ordered]@{
+            document_type = "twilight-dynamic-anti-debug-result"
+            schema_version = "1.0"
+            status = "not_requested"
+            message = "package schema smoke"
+            assessment = "not_observed"
+            observation_count = 0
+            rejected_observation_count = 0
+            observations = @()
+            findings = @()
+            limitations = @("not executed by package smoke")
+          } | ConvertTo-Json | Set-Content -LiteralPath $AntiDebugResult -Encoding utf8
+          $AntiDebugSchema = ".\artifacts\package-smoke-dynamic-anti-debug-schema.json"
+          & $Doctor schema-check $AntiDebugResult --json-report $AntiDebugSchema
+          if ($LASTEXITCODE -ne 0) { throw "Packaged dynamic Anti-Debug schema check failed." }
+          $AntiDebugCompatibility = Get-Content -LiteralPath $AntiDebugSchema -Raw | ConvertFrom-Json
+          if ($AntiDebugCompatibility.detected.family -ne "dynamic-anti-debug-result" -or -not $AntiDebugCompatibility.compatibility.compatible) {
+            throw "Packaged schema checker did not accept the dynamic Anti-Debug result contract."
+          }
+
+          $PolicyList = ".\artifacts\package-smoke-policies.json"
+          & $Doctor policy list --json | Out-File -LiteralPath $PolicyList -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw "Packaged policy listing failed." }
+          $Policies = Get-Content -LiteralPath $PolicyList -Raw | ConvertFrom-Json
+          if (@($Policies).Count -ne 5) { throw "Packaged policy list did not contain five built-ins." }
+          foreach ($Policy in $Policies) {
+            if ($Policy.approval_policy.stored_approvals) {
+              throw "A packaged policy persisted an approval."
+            }
+          }
+          $ExportedPolicy = ".\artifacts\package-smoke-safe-static.json"
+          & $Doctor policy export safe-static $ExportedPolicy
+          if ($LASTEXITCODE -ne 0) { throw "Packaged policy export failed." }
+          & $Doctor policy validate $ExportedPolicy
+          if ($LASTEXITCODE -ne 0) { throw "Packaged policy validation failed." }
+          $PolicySchema = ".\artifacts\package-smoke-policy-schema.json"
+          & $Doctor schema-check $ExportedPolicy --json-report $PolicySchema
+          if ($LASTEXITCODE -ne 0) { throw "Packaged policy schema check failed." }
+          $PolicyCompatibility = Get-Content -LiteralPath $PolicySchema -Raw | ConvertFrom-Json
+          if ($PolicyCompatibility.detected.family -ne "analysis-policy" -or -not $PolicyCompatibility.compatibility.compatible) {
+            throw "Packaged schema checker did not accept the Analysis Policy contract."
+          }
+
+          $PackageHealth = ".\artifacts\package-smoke-health.json"
+          & $Doctor package-verify $PackageRoot --json-report $PackageHealth
+          if ($LASTEXITCODE -ne 0) { throw "Packaged inventory verification failed." }
+          $Health = Get-Content -LiteralPath $PackageHealth -Raw | ConvertFrom-Json
+          if (-not $Health.healthy -or $Health.counts.modified -ne 0 -or $Health.counts.missing -ne 0) {
+            throw "Packaged inventory is not healthy."
+          }
+          if ($Health.document_type -ne "twilight-package-health-report") {
+            throw "Package Health output has an unexpected document type."
+          }
+          if (
+            $Health.schema_version -ne "1.5" -or
+            -not $Health.installable -or
+            $Health.release_ready -or
+            $Health.package.manifest_schema_version -ne "1.2" -or
+            -not $Health.package.application_identity.required -or
+            -not $Health.package.application_identity.valid -or
+            $Health.package.application_identity.status -ne "verified" -or
+            $Health.package.application_identity.boundary.icon_is_publisher_authentication -or
+            $Health.trust.status -ne "development-unsigned" -or
+            $Health.trust.policy.profile -ne "development-unsigned" -or
+            $Health.trust.policy.policy_digest.Length -ne 64 -or
+            $Health.trust.signature_verification.stored_for_replay
+          ) {
+            throw "Development package trust policy boundaries are not preserved."
+          }
+          $TrustPolicyPath = Join-Path $PackageRoot "PACKAGE_TRUST_POLICY.json"
+          $TrustPolicySchema = ".\artifacts\package-smoke-trust-policy-schema.json"
+          & $Doctor schema-check $TrustPolicyPath --json-report $TrustPolicySchema
+          if ($LASTEXITCODE -ne 0) { throw "Packaged trust policy schema check failed." }
+          $TrustPolicyCompatibility = Get-Content -LiteralPath $TrustPolicySchema -Raw | ConvertFrom-Json
+          if ($TrustPolicyCompatibility.detected.family -ne "package-trust-policy" -or -not $TrustPolicyCompatibility.compatibility.compatible) {
+            throw "Packaged schema checker did not accept the Package Trust Policy contract."
+          }
+          $PackageManifestSchema = ".\artifacts\package-smoke-manifest-schema.json"
+          & $Doctor schema-check (Join-Path $PackageRoot "PACKAGE_MANIFEST.json") --json-report $PackageManifestSchema
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Manifest schema check failed." }
+          $PackageManifestCompatibility = Get-Content -LiteralPath $PackageManifestSchema -Raw | ConvertFrom-Json
+          if (
+            $PackageManifestCompatibility.detected.family -ne "package-manifest" -or
+            $PackageManifestCompatibility.compatibility.status -ne "current" -or
+            -not $PackageManifestCompatibility.compatibility.compatible
+          ) {
+            throw "Packaged schema checker did not accept the Package Manifest contract."
+          }
+          $PackageHealthSchema = ".\artifacts\package-smoke-health-schema.json"
+          & $Doctor schema-check $PackageHealth --json-report $PackageHealthSchema
+          if ($LASTEXITCODE -ne 0) { throw "Package Health schema check failed." }
+          $PackageHealthCompatibility = Get-Content -LiteralPath $PackageHealthSchema -Raw | ConvertFrom-Json
+          if (
+            $PackageHealthCompatibility.detected.family -ne "package-health-report" -or
+            $PackageHealthCompatibility.compatibility.status -ne "current" -or
+            -not $PackageHealthCompatibility.compatibility.compatible
+          ) {
+            throw "Packaged schema checker did not accept the Package Health contract."
+          }
+          $AlphaFreeze = Join-Path $PackageRoot "schemas\alpha-contract-freeze.json"
+          $AlphaFreezeSchema = ".\artifacts\package-smoke-alpha-freeze-schema.json"
+          & $Doctor schema-check $AlphaFreeze --json-report $AlphaFreezeSchema
+          if ($LASTEXITCODE -ne 0) {
+            throw "Packaged schema checker rejected the Alpha Contract Freeze."
+          }
+          $AlphaFreezeCompatibility = Get-Content -LiteralPath $AlphaFreezeSchema -Raw | ConvertFrom-Json
+          if (
+            $AlphaFreezeCompatibility.detected.family -ne "alpha-contract-freeze" -or
+            $AlphaFreezeCompatibility.compatibility.status -ne "current" -or
+            -not $AlphaFreezeCompatibility.compatibility.compatible
+          ) {
+            throw "Packaged Alpha Contract Freeze is not current and compatible."
+          }
+          $UpdateCheck = ".\artifacts\package-smoke-update-check.json"
+          & $Doctor update check --json-report $UpdateCheck
+          if ($LASTEXITCODE -ne 3) {
+            throw "Packaged update check did not require fresh network approval."
+          }
+          $UpdateCheckDocument = Get-Content -LiteralPath $UpdateCheck -Raw | ConvertFrom-Json
+          if (
+            $UpdateCheckDocument.document_type -ne "twilight-update-check" -or
+            $UpdateCheckDocument.schema_version -ne "1.2" -or
+            $UpdateCheckDocument.status -ne "blocked" -or
+            $null -ne $UpdateCheckDocument.manual_download -or
+            $UpdateCheckDocument.boundary.network_requested -or
+            $UpdateCheckDocument.boundary.background_check_enabled -or
+            $UpdateCheckDocument.approval.stored_for_replay
+          ) {
+            throw "Packaged update check did not preserve its no-approval boundaries."
+          }
+          $UpdateCheckSchema = ".\artifacts\package-smoke-update-check-schema.json"
+          & $Doctor schema-check $UpdateCheck --json-report $UpdateCheckSchema
+          if ($LASTEXITCODE -ne 0) {
+            throw "Packaged schema checker rejected Trusted Update Check Evidence."
+          }
+          $UpdateStagePath = Join-Path $PWD "artifacts\package-smoke-update-stage"
+          $UpdateStageReport = ".\artifacts\package-smoke-update-stage.json"
+          & $Doctor update stage $UpdateStagePath --approve-network --approve-download --json-report $UpdateStageReport
+          if ($LASTEXITCODE -ne 3 -or (Test-Path -LiteralPath $UpdateStagePath)) {
+            throw "Packaged update stage did not require all four fresh approvals."
+          }
+          $UpdateStageDocument = Get-Content -LiteralPath $UpdateStageReport -Raw | ConvertFrom-Json
+          if (
+            $UpdateStageDocument.document_type -ne "twilight-update-stage" -or
+            $UpdateStageDocument.schema_version -ne "1.2" -or
+            $UpdateStageDocument.status -ne "blocked" -or
+            $UpdateStageDocument.boundary.network_requested -or
+            $UpdateStageDocument.boundary.package_downloaded -or
+            $UpdateStageDocument.approval.stored_for_replay -or
+            $UpdateStageDocument.approval.package_revocation_network_approved_for_this_run -or
+            $null -ne $UpdateStageDocument.release_metadata_sha256 -or
+            $null -ne $UpdateStageDocument.expected_release_metadata_sha256
+          ) {
+            throw "Packaged update stage did not preserve its blocked boundaries."
+          }
+          $UpdateStageSchema = ".\artifacts\package-smoke-update-stage-schema.json"
+          & $Doctor schema-check $UpdateStageReport --json-report $UpdateStageSchema
+          if ($LASTEXITCODE -ne 0) {
+            throw "Packaged schema checker rejected Trusted Update Stage Evidence."
+          }
+          $Provenance = $Health.package.build_provenance
+          if (
+            $null -eq $Provenance -or
+            $Provenance.source_build_lock_digest.Length -ne 64 -or
+            $Provenance.dependency_profile -ne "windows-build" -or
+            $Provenance.dependency_digest.Length -ne 64 -or
+            $Provenance.source_archive_reproducibility -ne "deterministic-source-only" -or
+            $Provenance.binary_reproducibility_proven -ne $false -or
+            $Provenance.artifact_hashes_locked -ne $false
+          ) {
+            throw "Package Manifest did not preserve the bounded source-build provenance."
+          }
+          $BuildLock = Join-Path $PackageRoot "SOURCE_BUILD_LOCK.json"
+          $BuildLockSchema = ".\artifacts\package-smoke-source-lock-schema.json"
+          & $Doctor schema-check $BuildLock --json-report $BuildLockSchema
+          if ($LASTEXITCODE -ne 0) { throw "Packaged source-build lock schema check failed." }
+          $BuildLockCompatibility = Get-Content -LiteralPath $BuildLockSchema -Raw | ConvertFrom-Json
+          if ($BuildLockCompatibility.detected.family -ne "source-build-lock" -or -not $BuildLockCompatibility.compatibility.compatible) {
+            throw "Packaged schema checker did not accept the Source Build Lock contract."
+          }
+
+          $SourceZip = Get-ChildItem -LiteralPath ".\artifacts" -File | Where-Object { $_.Name -like "Twilight-source-*.zip" } | Select-Object -First 1
+          if ($null -eq $SourceZip) { throw "Deterministic source archive is missing." }
+          $SourceChecksum = Get-Content -LiteralPath "$($SourceZip.FullName).sha256" -Raw
+          $ActualSourceHash = (Get-FileHash -LiteralPath $SourceZip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if (-not $SourceChecksum.StartsWith($ActualSourceHash)) { throw "Source archive checksum file does not match." }
+          $SecondSourceZip = ".\artifacts\twilight-source-second.zip"
+          python -m twilight source-build archive . $SecondSourceZip
+          if ($LASTEXITCODE -ne 0) { throw "Second deterministic source archive failed." }
+          $SecondSourceHash = (Get-FileHash -LiteralPath $SecondSourceZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($SecondSourceHash -ne $ActualSourceHash) { throw "Source archive bytes were not reproducible." }
+          python -m twilight source-build verify $SourceZip.FullName --source-root .
+          if ($LASTEXITCODE -ne 0) { throw "Source archive did not verify against the checked-out source." }
+
+          $Zip = Get-ChildItem -LiteralPath ".\artifacts" -File | Where-Object { $_.Name -like "Twilight-windows-x64-*.zip" } | Select-Object -First 1
+          if ($null -eq $Zip) { throw "Versioned Windows ZIP is missing." }
+          $Checksum = Get-Content -LiteralPath "$($Zip.FullName).sha256" -Raw
+          $ActualZipHash = (Get-FileHash -LiteralPath $Zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if (-not $Checksum.StartsWith($ActualZipHash)) { throw "Versioned ZIP checksum file does not match." }
+          $StagedRoot = ".\artifacts\package-smoke-stage"
+          & $Doctor package-stage $Zip.FullName $StagedRoot
+          if ($LASTEXITCODE -ne 0) { throw "Local ZIP staging and verification failed." }
+
+          $InstallRoot = ".\artifacts\package-smoke-installed"
+          & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PackageRoot "Install-Twilight.ps1") -InstallRoot $InstallRoot -NoDesktopShortcut
+          if ($LASTEXITCODE -ne 0) { throw "Per-user package installation failed." }
+          $InstalledDoctor = Join-Path $InstallRoot "TwilightCLI\TwilightCLI.exe"
+          & $InstalledDoctor package-verify $InstallRoot
+          if ($LASTEXITCODE -ne 0) { throw "Installed package failed post-install verification." }
+
+          $InstalledSample = Join-Path $InstallRoot "TESTING_KO.md"
+          $InstalledSampleHash = (Get-FileHash -LiteralPath $InstalledSample -Algorithm SHA256).Hash
+          $SourceSample = Join-Path $PackageRoot "TESTING_KO.md"
+          $SourceSampleBytes = [IO.File]::ReadAllBytes($SourceSample)
+          try {
+            [IO.File]::AppendAllText($SourceSample, "tamper-check")
+            & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PackageRoot "Install-Twilight.ps1") -InstallRoot $InstallRoot -AllowSameVersion -NoDesktopShortcut
+            if ($LASTEXITCODE -eq 0) { throw "Tampered update source was accepted." }
+            $AfterRejectedUpdate = (Get-FileHash -LiteralPath $InstalledSample -Algorithm SHA256).Hash
+            if ($AfterRejectedUpdate -ne $InstalledSampleHash) {
+              throw "Rejected update changed the existing installation."
+            }
+          } finally {
+            [IO.File]::WriteAllBytes($SourceSample, $SourceSampleBytes)
+          }
+          & $Doctor package-verify $PackageRoot
+          if ($LASTEXITCODE -ne 0) { throw "Restored source package did not verify." }
+
+          & $Doctor doctor --json
+          if ($LASTEXITCODE -ne 0) { throw "Packaged doctor failed." }
+
+          $CtfModelProfileRaw = & $Doctor ctf-model validate --provider ollama --model package-smoke-model --json
+          if ($LASTEXITCODE -ne 0) { throw "Packaged local CTF model profile validation failed." }
+          $CtfModelProfile = $CtfModelProfileRaw | ConvertFrom-Json
+          if ($CtfModelProfile.document_type -ne "twilight-local-ctf-model-profile") { throw "Packaged local CTF model profile type mismatch." }
+          if ($CtfModelProfile.provider -ne "ollama") { throw "Packaged local CTF model provider mismatch." }
+          if ($CtfModelProfile.network_scope -ne "loopback-only") { throw "Packaged local CTF model network boundary mismatch." }
+          if ($CtfModelProfile.server_contacted) { throw "Packaged local CTF model validation contacted a server." }
+          if ($CtfModelProfile.automatic_model_download) { throw "Packaged local CTF model validation enabled model download." }
+          if ($CtfModelProfile.automatic_model_start) { throw "Packaged local CTF model validation enabled model startup." }
+
+          $SolverDraftPath = ".\artifacts\package-smoke-solver.json"
+          @'
+          import json
+          from pathlib import Path
+          from twilight.ctf_solver import build_solver_draft
+
+          draft = build_solver_draft(
+              title="Packaged Z3 smoke",
+              code="""import z3
+          x = z3.Int("x")
+          solver = z3.Solver()
+          solver.add(x == 42)
+          assert solver.check() == z3.sat
+          print(solver.model()[x])
+          """,
+              explanation="Package runner fixture at 0x1000.",
+              evidence_addresses=["0x1000"],
+              requires_z3=True,
+          )
+          Path(r".\artifacts\package-smoke-solver.json").write_text(
+              json.dumps(draft.to_document(), ensure_ascii=False),
+              encoding="utf-8",
+          )
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Solver Draft fixture creation failed." }
+          $SolverInspectionRaw = & $Doctor ctf-solver inspect $SolverDraftPath --json
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Solver Draft inspection failed." }
+          $SolverInspection = $SolverInspectionRaw | ConvertFrom-Json
+          if (
+            $SolverInspection.document_type -ne "twilight-ctf-solver-inspection" -or
+            $SolverInspection.status -ne "draft_ready" -or
+            $SolverInspection.execution_started
+          ) {
+            throw "Packaged Solver Draft inspection boundary mismatch."
+          }
+          $SolverDigest = $SolverInspection.draft.digest
+          $SolverExecutionRaw = & $Doctor ctf-solver execute $SolverDraftPath --approve-digest $SolverDigest --timeout 10 --json
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Z3 Solver execution failed." }
+          $SolverExecution = $SolverExecutionRaw | ConvertFrom-Json
+          if (
+            $SolverExecution.document_type -ne "twilight-ctf-solver-execution" -or
+            $SolverExecution.status -ne "completed" -or
+            $SolverExecution.stdout.Trim() -ne "42" -or
+            -not $SolverExecution.boundary.separate_process -or
+            -not $SolverExecution.boundary.imports_allowlisted -or
+            $SolverExecution.boundary.filesystem_api_exposed -or
+            $SolverExecution.boundary.network_api_exposed -or
+            $SolverExecution.boundary.process_api_exposed
+          ) {
+            throw "Packaged Z3 Solver runner boundary mismatch."
+          }
+
+          $RegressionDescriptionRaw = & $Doctor ctf-regression describe --json
+          if ($LASTEXITCODE -ne 0) { throw "Packaged CTF regression description failed." }
+          $RegressionDescription = $RegressionDescriptionRaw | ConvertFrom-Json
+          if (
+            $RegressionDescription.document_type -ne "twilight-ctf-regression-suite" -or
+            $RegressionDescription.cases.Count -ne 3 -or
+            $RegressionDescription.suite_digest.Length -ne 64 -or
+            $RegressionDescription.boundary.target_binaries_executed
+          ) {
+            throw "Packaged CTF regression suite contract mismatch."
+          }
+          $RegressionRecordPath = ".\artifacts\package-smoke-ctf-regression.json"
+          $RegressionRunRaw = & $Doctor ctf-regression run `
+            --approve-suite-digest $RegressionDescription.suite_digest `
+            --record $RegressionRecordPath `
+            --json
+          if ($LASTEXITCODE -ne 0) { throw "Packaged CTF regression run failed." }
+          $RegressionRun = $RegressionRunRaw | ConvertFrom-Json
+          if (
+            $RegressionRun.document_type -ne "twilight-ctf-regression-record" -or
+            $RegressionRun.status -ne "passed" -or
+            $RegressionRun.case_count -ne 3 -or
+            $RegressionRun.matched_case_count -ne 3 -or
+            $RegressionRun.boundary.target_binaries_executed -or
+            $RegressionRun.boundary.candidate_validated_against_target
+          ) {
+            throw "Packaged CTF regression result mismatch."
+          }
+          $RegressionVerifyRaw = & $Doctor ctf-regression verify $RegressionRecordPath --json
+          if ($LASTEXITCODE -ne 0) { throw "Packaged CTF regression record verification failed." }
+          $RegressionVerify = $RegressionVerifyRaw | ConvertFrom-Json
+          if (
+            -not $RegressionVerify.healthy -or
+            $RegressionVerify.status -ne "verified" -or
+            $RegressionVerify.matched_case_count -ne 3 -or
+            $RegressionVerify.rerun_started -or
+            $RegressionVerify.boundary.solver_executed -or
+            $RegressionVerify.boundary.target_binaries_executed
+          ) {
+            throw "Packaged CTF regression verification boundary mismatch."
+          }
+
+          $AttemptPath = ".\artifacts\package-smoke-ctf-attempt.json"
+          @'
+          from pathlib import Path
+          from twilight.ctf_agent import CtfCopilotResult, CtfToolTraceEntry
+          from twilight.ctf_attempt import build_agent_attempt, write_agent_attempt
+          from twilight.ctf_regression import built_in_regression_cases
+
+          case = built_in_regression_cases()[0]
+          trace = (
+              CtfToolTraceEntry(1, "get_pseudocode", "1" * 64, "2" * 64, "ok", True, False, False, False),
+              CtfToolTraceEntry(2, "propose_solver_draft", "2" * 64, "1" * 64, "draft_ready", True, False, False, False),
+          )
+          result = CtfCopilotResult(
+              status="completed",
+              answer=f"Evidence: {case.draft.evidence_addresses[-1]}",
+              turns=2,
+              tool_call_count=2,
+              tools_used=("get_pseudocode", "propose_solver_draft"),
+              cited_addresses=(case.draft.evidence_addresses[-1],),
+              model="package-scripted-model",
+              provider="ollama",
+              tool_trace=trace,
+              solver_draft=case.draft,
+          )
+          execution = {
+              "document_type": "twilight-ctf-solver-execution",
+              "schema_version": "1.0",
+              "status": "completed",
+              "draft_digest": case.draft.digest,
+              "stdout": case.expected_stdout,
+              "stderr": "",
+              "error": None,
+              "limits": {"memory_enforced": True},
+              "boundary": {"separate_process": True},
+          }
+          attempt = build_agent_attempt(
+              question="package attempt smoke",
+              result=result,
+              solver_execution=execution,
+              regression_case_id=case.case_id,
+          )
+          write_agent_attempt(Path(r".\artifacts\package-smoke-ctf-attempt.json"), attempt)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "Packaged CTF Agent Attempt fixture creation failed." }
+          $AttemptVerifyRaw = & $Doctor ctf-attempt verify $AttemptPath --json
+          if ($LASTEXITCODE -ne 0) { throw "Packaged CTF Agent Attempt verification failed." }
+          $AttemptVerify = $AttemptVerifyRaw | ConvertFrom-Json
+          if (
+            -not $AttemptVerify.healthy -or
+            $AttemptVerify.status -ne "verified" -or
+            $AttemptVerify.evaluation_status -ne "matched_known_baseline" -or
+            $AttemptVerify.rerun_started -or
+            $AttemptVerify.boundary.agent_contacted -or
+            $AttemptVerify.boundary.solver_executed -or
+            $AttemptVerify.boundary.target_binary_executed -or
+            $AttemptVerify.boundary.network_used
+          ) {
+            throw "Packaged CTF Agent Attempt verification boundary mismatch."
+          }
+
+          $PolicyRunReport = ".\artifacts\package-smoke-policy-run.json"
+          & $Doctor analyze (Join-Path $PackageRoot "TESTING_KO.md") --policy safe-static --require-native --json-report $PolicyRunReport
+          if ($LASTEXITCODE -ne 0) { throw "Packaged native scanner failed." }
+          $PolicyRun = Get-Content -LiteralPath $PolicyRunReport -Raw | ConvertFrom-Json
+          $RunPolicy = $PolicyRun.analysis.analysis_policy
+          if ($RunPolicy.name -ne "Safe Static" -or $RunPolicy.policy_digest.Length -ne 64 -or $RunPolicy.run_configuration_digest.Length -ne 64) {
+            throw "Packaged policy run did not preserve both configuration digests."
+          }
+          $GrantedApprovals = @(
+            $RunPolicy.run_authorizations.PSObject.Properties |
+              Where-Object { $_.Value -eq $true }
+          )
+          if ($GrantedApprovals.Count -ne 0 -or -not $RunPolicy.replay_requires_fresh_approval) {
+            throw "Packaged policy run restored an approval or omitted the replay boundary."
+          }
+          $HarPath = ".\artifacts\package-smoke.har"
+          $HarReport = ".\artifacts\package-smoke-har-report.json"
+          $HarSecret = "package-har-secret-4172"
+          $HarDocument = [ordered]@{
+            log = [ordered]@{
+              version = "1.2"
+              creator = [ordered]@{ name = "package-smoke"; version = "1" }
+              entries = @(
+                [ordered]@{
+                  startedDateTime = "2026-07-28T00:00:00Z"
+                  time = 10
+                  request = [ordered]@{
+                    method = "POST"
+                    url = "https://example.test/login?token=$HarSecret"
+                    headers = @(
+                      [ordered]@{ name = "Authorization"; value = "Bearer $HarSecret" }
+                    )
+                    queryString = @(
+                      [ordered]@{ name = "token"; value = $HarSecret }
+                    )
+                    cookies = @(
+                      [ordered]@{ name = "sid"; value = $HarSecret }
+                    )
+                    postData = [ordered]@{ mimeType = "application/json"; text = $HarSecret }
+                    bodySize = 32
+                  }
+                  response = [ordered]@{
+                    status = 200
+                    headers = @(
+                      [ordered]@{ name = "Set-Cookie"; value = "sid=$HarSecret; Path=/" }
+                    )
+                    cookies = @(
+                      [ordered]@{
+                        name = "sid"
+                        value = $HarSecret
+                        secure = $false
+                        httpOnly = $false
+                      }
+                    )
+                    content = [ordered]@{ mimeType = "text/html"; text = $HarSecret }
+                    bodySize = 64
+                  }
+                }
+              )
+            }
+          } | ConvertTo-Json -Depth 12
+          [System.IO.File]::WriteAllText(
+            $HarPath,
+            $HarDocument,
+            (New-Object System.Text.UTF8Encoding($false))
+          )
+          & $Doctor analyze $HarPath --workspace ".\artifacts\package-smoke-har-workspace" --json-report $HarReport
+          if ($LASTEXITCODE -ne 0) { throw "Packaged offline HAR analysis failed." }
+          $HarRaw = Get-Content -LiteralPath $HarReport -Raw
+          if ($HarRaw.Contains($HarSecret)) {
+            throw "Packaged HAR report retained a Header, Cookie, Query, or Body secret value."
+          }
+          $HarEvidence = $HarRaw | ConvertFrom-Json
+          if ($HarEvidence.analysis.classification.kind -ne "har" -or $HarEvidence.analysis.har_analysis.entry_count -ne 1) {
+            throw "Packaged HAR analysis did not preserve the expected offline flow."
+          }
+          $HarRedaction = $HarEvidence.analysis.har_analysis.redaction
+          if ($HarRedaction.values_retained -or $HarRedaction.request_bodies_retained -or $HarRedaction.response_bodies_retained) {
+            throw "Packaged HAR analysis reported an unsafe redaction boundary."
+          }
+          $ApiPath = ".\artifacts\package-smoke-openapi.yaml"
+          $ApiReport = ".\artifacts\package-smoke-openapi-report.json"
+          $ApiSecret = "package-openapi-secret-5821"
+          $ApiDocument = @"
+          openapi: 3.0.3
+          info:
+            title: Package Smoke
+            version: '1'
+            description: $ApiSecret
+          servers:
+            - url: "http://user:$ApiSecret@api.example.test/v1?token=$ApiSecret"
+          security:
+            - bearerAuth: []
+          paths:
+            /items/{id}:
+              get:
+                operationId: getItem
+                parameters:
+                  - name: id
+                    in: path
+                    required: true
+                    schema:
+                      type: string
+                responses:
+                  '200':
+                    description: ok
+            /items:
+              post:
+                operationId: createItem
+                security: []
+                parameters:
+                  - name: apiKey
+                    in: query
+                    schema:
+                      type: string
+                      default: $ApiSecret
+                requestBody:
+                  content:
+                    application/json:
+                      example:
+                        password: $ApiSecret
+                responses:
+                  '201':
+                    description: created
+          components:
+            securitySchemes:
+              bearerAuth:
+                type: http
+                scheme: bearer
+            schemas:
+              External:
+                `$ref: "https://contracts.example.test/$ApiSecret.yaml#/Schema"
+          "@
+          [System.IO.File]::WriteAllText(
+            $ApiPath,
+            $ApiDocument,
+            (New-Object System.Text.UTF8Encoding($false))
+          )
+          & $Doctor analyze $ApiPath --workspace ".\artifacts\package-smoke-api-workspace" --json-report $ApiReport
+          if ($LASTEXITCODE -ne 0) { throw "Packaged offline OpenAPI analysis failed." }
+          $ApiRaw = Get-Content -LiteralPath $ApiReport -Raw
+          if ($ApiRaw.Contains($ApiSecret)) {
+            throw "Packaged OpenAPI report retained an Example, Default, server query, userinfo, or external-ref value."
+          }
+          $ApiEvidence = $ApiRaw | ConvertFrom-Json
+          $ApiAnalysis = $ApiEvidence.analysis.openapi_analysis
+          if ($ApiEvidence.analysis.classification.kind -ne "openapi" -or $ApiAnalysis.operation_count -ne 2) {
+            throw "Packaged OpenAPI analysis did not preserve the expected operation surface."
+          }
+          if ($ApiAnalysis.references.external -ne 1 -or $ApiAnalysis.redaction.external_references_loaded) {
+            throw "Packaged OpenAPI analysis crossed the external-reference boundary."
+          }
+          $GraphqlPath = ".\artifacts\package-smoke-contract.graphql"
+          $GraphqlReport = ".\artifacts\package-smoke-graphql-report.json"
+          $GraphqlSecret = "package-graphql-secret-5921"
+          $GraphqlDocument = @"
+          # import "./$GraphqlSecret.graphql"
+          directive @auth(role: String = "$GraphqlSecret") on FIELD_DEFINITION
+          type Query {
+            viewer(token: String = "$GraphqlSecret"): User
+          }
+          type Mutation {
+            login(password: String!): String
+          }
+          type User {
+            id: ID!
+            password: String
+          }
+          mutation Login(`$password: String = "$GraphqlSecret") {
+            login(password: "$GraphqlSecret")
+          }
+          "@
+          [System.IO.File]::WriteAllText(
+            $GraphqlPath,
+            $GraphqlDocument,
+            (New-Object System.Text.UTF8Encoding($false))
+          )
+          & $Doctor analyze $GraphqlPath --workspace ".\artifacts\package-smoke-graphql-workspace" --json-report $GraphqlReport
+          if ($LASTEXITCODE -ne 0) { throw "Packaged offline GraphQL analysis failed." }
+          $GraphqlRaw = Get-Content -LiteralPath $GraphqlReport -Raw
+          if ($GraphqlRaw.Contains($GraphqlSecret)) {
+            throw "Packaged GraphQL report retained an Import, Literal, Variable Default, Directive, or Schema Default value."
+          }
+          $GraphqlEvidence = $GraphqlRaw | ConvertFrom-Json
+          $GraphqlAnalysis = $GraphqlEvidence.analysis.graphql_analysis
+          if ($GraphqlEvidence.analysis.classification.kind -ne "graphql" -or $GraphqlAnalysis.operation_count -ne 1) {
+            throw "Packaged GraphQL analysis did not preserve the expected operation surface."
+          }
+          if ($GraphqlAnalysis.references.external_import_comments -ne 1 -or $GraphqlAnalysis.references.external_imports_loaded -ne 0) {
+            throw "Packaged GraphQL analysis crossed the external-import boundary."
+          }
+          if ($GraphqlAnalysis.redaction.values_retained -or $GraphqlAnalysis.counts.sensitive_literal_arguments -ne 1) {
+            throw "Packaged GraphQL analysis reported an unsafe value boundary."
+          }
+          $PeReport = ".\artifacts\package-smoke-pe-metadata-report.json"
+          & $Doctor analyze $Doctor --workspace ".\artifacts\package-smoke-pe-workspace" --verify-authenticode-offline --approve-authenticode-trust --json-report $PeReport
+          if ($LASTEXITCODE -ne 0) { throw "Packaged PE provenance analysis failed." }
+          $PeEvidence = Get-Content -LiteralPath $PeReport -Raw | ConvertFrom-Json
+          $PeAnalysis = $PeEvidence.analysis.pe_metadata
+          if ($PeEvidence.analysis.classification.kind -notlike "pe*" -or $null -eq $PeAnalysis) {
+            throw "Packaged PE provenance analysis did not preserve the expected metadata surface."
+          }
+          if ($PeAnalysis.source_sha256.Length -ne 64 -or $PeAnalysis.schema_version -ne "1.0") {
+            throw "Packaged PE provenance analysis did not preserve source identity and schema."
+          }
+          if ($PeAnalysis.authenticode.trust_verified -ne $false -or $PeAnalysis.redaction.resource_payloads_retained -ne $false -or $PeAnalysis.redaction.debug_payloads_retained -ne $false -or $PeAnalysis.redaction.certificate_payloads_retained -ne $false -or $PeAnalysis.redaction.full_pdb_paths_retained -ne $false) {
+            throw "Packaged PE provenance analysis reported an unsafe payload or trust boundary."
+          }
+          if ($PeAnalysis.PSObject.Properties.Name -contains "payload_ranges") {
+            throw "Packaged PE provenance report exposed internal payload exclusion ranges."
+          }
+          $ControlFlow = $PeEvidence.analysis.control_flow
+          if ($null -eq $ControlFlow -or $ControlFlow.graph_model_version -ne "2.0" -or $ControlFlow.function_graphs.Count -lt 1 -or $ControlFlow.basic_blocks.Count -lt 1) {
+            throw "Packaged PE analysis did not preserve the function-scoped CFG model."
+          }
+          $InvalidFlowScopes = @($ControlFlow.edges | Where-Object { $_.scope -notin @("intra-function", "cross-function", "unscoped") })
+          $UnownedFlowBlocks = @($ControlFlow.basic_blocks | Where-Object { $null -eq $_.function_address })
+          if ($InvalidFlowScopes.Count -ne 0 -or $UnownedFlowBlocks.Count -ne 0 -or $null -eq $ControlFlow.default_function) {
+            throw "Packaged function-scoped CFG contains an invalid ownership or edge boundary."
+          }
+          $ApiHash = $PeEvidence.analysis.api_hash_analysis
+          if ($null -eq $ApiHash -or $ApiHash.model_version -ne "1.0" -or $ApiHash.dictionary.algorithm_count -ne 7 -or $ApiHash.dictionary.api_name_count -ne 152 -or $ApiHash.dictionary.sha256 -ne "9819caea3474f3d0e3674bae60d10def08423eb34d5fb469aa001de5fbf93ce1") {
+            throw "Packaged PE analysis did not preserve the bounded API Hash dictionary model."
+          }
+          $ApiHashAlgorithms = @($ApiHash.dictionary.algorithms)
+          $FunctionAddresses = @($ControlFlow.function_graphs | Where-Object { $_.decoded } | ForEach-Object { [Int64]$_.address })
+          $InvalidApiHashMatches = @($ApiHash.matches | Where-Object {
+            -not ($FunctionAddresses -contains [Int64]$_.function_address) -or
+            -not ($ApiHashAlgorithms -contains $_.algorithm) -or
+            $_.confidence -notin @("high", "medium") -or
+            $_.candidates.Count -lt 1 -or
+            $_.candidate_count -lt $_.candidates.Count
+          })
+          if ($ApiHash.match_count -ne $ApiHash.matches.Count -or $ApiHash.matches.Count -gt 5000 -or $InvalidApiHashMatches.Count -ne 0) {
+            throw "Packaged API Hash candidates crossed their dictionary, function, or display boundary."
+          }
+          $Authenticode = $PeEvidence.analysis.authenticode_verification
+          if ($null -eq $Authenticode -or -not $Authenticode.adapter.available) {
+            throw "Packaged WinVerifyTrust adapter was not available on Windows."
+          }
+          if (-not $Authenticode.boundary.offline -or $Authenticode.boundary.network_requested -or $Authenticode.boundary.target_executed -or $Authenticode.verdict.revocation_checked) {
+            throw "Packaged Authenticode verification crossed its offline or execution boundary."
+          }
+          if ($Authenticode.target.sha256 -ne $PeAnalysis.source_sha256 -or $Authenticode.target.snapshot_sha256 -ne $PeAnalysis.source_sha256) {
+            throw "Packaged Authenticode verification did not preserve the analyzed PE identity."
+          }
+          if ($Authenticode.approval.stored_for_replay -or $Authenticode.policy.policy_digest.Length -ne 64) {
+            throw "Packaged Authenticode verification persisted approval or omitted its policy digest."
+          }
+          $StandaloneAuthenticodeReport = ".\artifacts\package-smoke-authenticode-verification.json"
+          & $Doctor authenticode verify $Doctor --approve-offline-trust --json-report $StandaloneAuthenticodeReport --json
+          $StandaloneAuthenticodeExit = $LASTEXITCODE
+          if ($StandaloneAuthenticodeExit -notin @(0, 2)) {
+            throw "Packaged standalone Authenticode command returned an invalid exit code."
+          }
+          $StandaloneAuthenticode = Get-Content -LiteralPath $StandaloneAuthenticodeReport -Raw | ConvertFrom-Json
+          if ($StandaloneAuthenticode.document_type -ne "twilight-authenticode-verification" -or $StandaloneAuthenticode.schema_version -ne "1.6") {
+            throw "Packaged standalone Authenticode command did not preserve its Evidence contract."
+          }
+          if ($StandaloneAuthenticode.target.sha256 -ne $Authenticode.target.sha256 -or $StandaloneAuthenticode.boundary.network_requested -or $StandaloneAuthenticode.boundary.target_executed -or $StandaloneAuthenticode.verdict.revocation_checked) {
+            throw "Packaged standalone Authenticode command crossed its identity or offline boundary."
+          }
+          if (
+            $StandaloneAuthenticode.verdict.publisher_identity_extracted -or
+            $null -ne $StandaloneAuthenticode.signer.leaf_certificate_bytes -or
+            $null -ne $StandaloneAuthenticode.signer.timestamp_signer_count -or
+            $StandaloneAuthenticode.signature.source -ne "none" -or
+            -not $StandaloneAuthenticode.signature.catalog_lookup_performed -or
+            -not $StandaloneAuthenticode.boundary.catalog_signature_checked -or
+            -not $StandaloneAuthenticode.catalog_inventory.supported -or
+            $StandaloneAuthenticode.catalog_inventory.candidate_count -ne 0 -or
+            $StandaloneAuthenticode.catalog_inventory.truncated -or
+            -not $StandaloneAuthenticode.catalog_inventory.all_candidates_verified -or
+            -not $StandaloneAuthenticode.boundary.catalog_candidates_enumerated
+          ) {
+            throw "Unsigned package executable unexpectedly claimed signer identity or timestamp evidence."
+          }
+          $CasePath = ".\artifacts\package-smoke-case.json"
+          $CaseReport = ".\artifacts\package-smoke-handoff.json"
+          $SamplePath = (Resolve-Path (Join-Path $PackageRoot "TESTING_KO.md")).Path
+          $SampleHash = (Get-FileHash -LiteralPath $SamplePath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $CaseDocument = [ordered]@{
+            schema_version = "1.0"
+            name = "Package smoke"
+            analyses = @(
+              [ordered]@{
+                analysis_id = "package-smoke"
+                target = [ordered]@{
+                  path = $SamplePath
+                  sha256 = $SampleHash
+                }
+              }
+            )
+          } | ConvertTo-Json -Depth 6
+          [System.IO.File]::WriteAllText(
+            $CasePath,
+            $CaseDocument,
+            (New-Object System.Text.UTF8Encoding($false))
+          )
+          $SchemaReport = ".\artifacts\package-smoke-schema-compatibility.json"
+          & $Doctor schema-check $CasePath --json-report $SchemaReport
+          if ($LASTEXITCODE -ne 0) { throw "Packaged schema compatibility check failed." }
+          if (-not (Test-Path -LiteralPath $SchemaReport)) {
+            throw "Packaged schema compatibility output is missing."
+          }
+          $Schema = Get-Content -LiteralPath $SchemaReport -Raw | ConvertFrom-Json
+          if ($Schema.document_type -ne "twilight-evidence-compatibility-report") {
+            throw "Packaged schema compatibility output has an unexpected document type."
+          }
+          if (-not $Schema.compatibility.compatible) {
+            throw "Packaged schema checker did not accept the current Case contract."
+          }
+          if ($Schema.detected.family -ne "investigation-case") {
+            throw "Packaged schema checker detected the wrong document family."
+          }
+          if ($Schema.source.sha256.Length -ne 64) {
+            throw "Packaged schema checker did not hash the source JSON."
+          }
+          & $Doctor case-report $CasePath --json-report $CaseReport
+          if ($LASTEXITCODE -ne 0) { throw "Packaged case handoff failed." }
+          if (-not (Test-Path -LiteralPath $CaseReport)) { throw "Packaged case handoff output is missing." }
+          $Handoff = Get-Content -LiteralPath $CaseReport -Raw | ConvertFrom-Json
+          if ($Handoff.document_type -ne "twilight-case-handoff-report") {
+            throw "Packaged case handoff output has an unexpected document type."
+          }
+          if ($Handoff.integrity.counts.verified -ne 1) {
+            throw "Packaged case handoff did not verify its referenced artifact."
+          }
+          $IntegrityReport = ".\artifacts\package-smoke-integrity.json"
+          & $Doctor case-verify $CasePath --json-report $IntegrityReport
+          if ($LASTEXITCODE -ne 0) { throw "Packaged case integrity verification failed." }
+          if (-not (Test-Path -LiteralPath $IntegrityReport)) {
+            throw "Packaged case integrity output is missing."
+          }
+          $Integrity = Get-Content -LiteralPath $IntegrityReport -Raw | ConvertFrom-Json
+          if ($Integrity.document_type -ne "twilight-case-integrity-report") {
+            throw "Packaged case integrity output has an unexpected document type."
+          }
+          if ($Integrity.counts.verified -ne 1) {
+            throw "Packaged case integrity did not verify the referenced artifact."
+          }
+          $RecoveryWorkspace = ".\artifacts\package-smoke-workspace"
+          New-Item -ItemType Directory -Path $RecoveryWorkspace -Force | Out-Null
+          $MissingPath = Join-Path (Resolve-Path $RecoveryWorkspace).Path "missing.bin"
+          & $Doctor analyze $MissingPath --workspace $RecoveryWorkspace
+          if ($LASTEXITCODE -ne 2) {
+            throw "Packaged failed analysis did not return the expected recoverable exit code."
+          }
+          $RecoveryReport = ".\artifacts\package-smoke-recovery.json"
+          & $Doctor recovery-report $RecoveryWorkspace --json-report $RecoveryReport
+          if ($LASTEXITCODE -ne 0) { throw "Packaged recovery report failed." }
+          if (-not (Test-Path -LiteralPath $RecoveryReport)) {
+            throw "Packaged recovery output is missing."
+          }
+          $Recovery = Get-Content -LiteralPath $RecoveryReport -Raw | ConvertFrom-Json
+          if ($Recovery.document_type -ne "twilight-recovery-report") {
+            throw "Packaged recovery output has an unexpected document type."
+          }
+          if ($Recovery.counts.failed -ne 1) {
+            throw "Packaged recovery output did not include the failed history."
+          }
+          if ($Recovery.entries[0].target -notlike "%WORKSPACE%*") {
+            throw "Packaged recovery output did not redact the workspace path."
+          }
+          $TerminalHistory = Get-ChildItem -LiteralPath (Join-Path $RecoveryWorkspace "history") -File -Filter "*.json" | Select-Object -First 1
+          if ($null -eq $TerminalHistory) {
+            throw "Packaged recovery workspace did not preserve terminal history."
+          }
+          $TerminalHistory.LastWriteTimeUtc = (Get-Date).ToUniversalTime().AddDays(-31)
+          $RetentionPlan = ".\artifacts\package-smoke-retention-plan.json"
+          & $Doctor workspace-retention plan $RecoveryWorkspace --json-report $RetentionPlan
+          if ($LASTEXITCODE -ne 0) { throw "Packaged retention preview failed." }
+          $Retention = Get-Content -LiteralPath $RetentionPlan -Raw | ConvertFrom-Json
+          if ($Retention.document_type -ne "twilight-workspace-retention-plan" -or $Retention.scan.candidate_count -ne 1) {
+            throw "Packaged retention preview did not preserve one bounded candidate."
+          }
+          $RetentionSchema = ".\artifacts\package-smoke-retention-schema.json"
+          & $Doctor schema-check $RetentionPlan --json-report $RetentionSchema
+          if ($LASTEXITCODE -ne 0) { throw "Packaged retention plan schema check failed." }
+          $RetentionCompatibility = Get-Content -LiteralPath $RetentionSchema -Raw | ConvertFrom-Json
+          if ($RetentionCompatibility.detected.family -ne "workspace-retention-plan" -or -not $RetentionCompatibility.compatibility.compatible) {
+            throw "Packaged schema checker did not accept the Retention Plan contract."
+          }
+          & $Doctor workspace-retention apply $RecoveryWorkspace $RetentionPlan
+          if ($LASTEXITCODE -ne 3 -or -not (Test-Path -LiteralPath $TerminalHistory.FullName)) {
+            throw "Packaged retention apply did not require fresh cleanup approval."
+          }
+          $RetentionResult = ".\artifacts\package-smoke-retention-result.json"
+          & $Doctor workspace-retention apply $RecoveryWorkspace $RetentionPlan --approve-cleanup --json-report $RetentionResult
+          if ($LASTEXITCODE -ne 0) { throw "Packaged approved retention apply failed." }
+          $AppliedRetention = Get-Content -LiteralPath $RetentionResult -Raw | ConvertFrom-Json
+          if ($AppliedRetention.document_type -ne "twilight-workspace-retention-result" -or $AppliedRetention.counts.removed -ne 1) {
+            throw "Packaged retention result did not record the removed terminal history."
+          }
+          if (Test-Path -LiteralPath $TerminalHistory.FullName) {
+            throw "Packaged retention did not remove the unchanged approved candidate."
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $PackageRoot "Twilight\Twilight.exe"))) {
+            throw "Packaged GUI is missing."
+          }
+      - name: Publish versioned prerelease package
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TWILIGHT_COMMIT: ${{ github.sha }}
+        run: |
+          $PackageZips = @(
+            Get-ChildItem -LiteralPath ".\artifacts" -File |
+              Where-Object { $_.Name -like "Twilight-windows-x64-*.zip" }
+          )
+          if ($PackageZips.Count -ne 1) {
+            throw "Expected exactly one versioned Windows ZIP."
+          }
+
+          $PackageZip = $PackageZips[0]
+          $Version = $PackageZip.BaseName -replace "^Twilight-windows-x64-", ""
+          if ($Version -notmatch "^0\.2\.0b[0-9]+$") {
+            throw "Package version is not an expected beta version: $Version"
+          }
+          $SourceZipPath = Join-Path $PackageZip.DirectoryName "Twilight-source-$Version.zip"
+          if (-not (Test-Path -LiteralPath $SourceZipPath -PathType Leaf)) {
+            throw "Expected deterministic source ZIP is missing: $SourceZipPath"
+          }
+          $SourceZip = Get-Item -LiteralPath $SourceZipPath
+          $Tag = "v$Version"
+          $Assets = @(
+            $PackageZip.FullName
+            "$($PackageZip.FullName).sha256"
+            $SourceZip.FullName
+            "$($SourceZip.FullName).sha256"
+          )
+          foreach ($Asset in $Assets) {
+            if (-not (Test-Path -LiteralPath $Asset -PathType Leaf)) {
+              throw "Required release asset is missing: $Asset"
+            }
+          }
+          $ExpectedNames = @($Assets | ForEach-Object { Split-Path -Leaf $_ })
+
+          $TagRef = "refs/tags/$Tag"
+          $TagRows = @(& git ls-remote --tags origin $TagRef "${TagRef}^{}")
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not verify the remote tag for $Version."
+          }
+          $TaggedCommit = $null
+          foreach ($Line in $TagRows) {
+            $Commit, $Ref = $Line -split '\s+', 2
+            if ($Ref -eq "${TagRef}^{}") {
+              $TaggedCommit = $Commit
+              break
+            }
+            if ($Ref -eq $TagRef) {
+              $TaggedCommit = $Commit
+            }
+          }
+          if ($TaggedCommit -and $TaggedCommit -cne $env:TWILIGHT_COMMIT) {
+            throw "$Tag already belongs to a different commit. Bump the package version before publishing."
+          }
+
+          $PreviousErrorActionPreference = $ErrorActionPreference
+          $ErrorActionPreference = "Continue"
+          $ExistingRelease = & gh release view $Tag --repo $env:GH_REPO --json tagName,isDraft,isPrerelease,assets,url 2>$null
+          $ReleaseExists = $LASTEXITCODE -eq 0
+          $ErrorActionPreference = $PreviousErrorActionPreference
+          $ExistingAssets = @()
+          if ($ReleaseExists) {
+            $Existing = $ExistingRelease | ConvertFrom-Json
+            if ($Existing.tagName -ne $Tag -or $Existing.isDraft -or -not $Existing.isPrerelease) {
+              throw "An existing release for $Tag does not match the beta release metadata."
+            }
+            $ExistingAssets = @($Existing.assets | Where-Object { $_.name -in $ExpectedNames })
+          } else {
+            $NotesPath = Join-Path $PWD "artifacts\release-notes.md"
+            @(
+              "TWILIGHT $Version beta package for authorized CTF, defensive analysis, and testing."
+              ""
+              "This is a development-unsigned prerelease. Verify the included SHA-256 files and the embedded PACKAGE_TRUST_POLICY.json before use. Do not treat the application icon or package presence as publisher authentication."
+            ) | Set-Content -LiteralPath $NotesPath -Encoding utf8
+            & gh release create $Tag `
+              --repo $env:GH_REPO `
+              --target $env:TWILIGHT_COMMIT `
+              --title "TWILIGHT $Version beta (development unsigned)" `
+              --prerelease `
+              --notes-file $NotesPath
+            if ($LASTEXITCODE -ne 0) {
+              throw "Failed to create prerelease $Tag."
+            }
+          }
+
+          $ResolvedTagCommit = & gh api "repos/$env:GH_REPO/commits/$Tag" --jq '.sha'
+          if ($LASTEXITCODE -ne 0 -or $ResolvedTagCommit -cne $env:TWILIGHT_COMMIT) {
+            throw "The $Tag release tag does not resolve to the build commit."
+          }
+
+          if ($ExistingAssets.Count -eq 0) {
+            & gh release upload $Tag @Assets --repo $env:GH_REPO
+            if ($LASTEXITCODE -ne 0) {
+              throw "Failed to upload prerelease assets for $Tag."
+            }
+          } elseif ($ExistingAssets.Count -ne $ExpectedNames.Count) {
+            throw "Release $Tag has incomplete assets. Repair the existing release before retrying."
+          } else {
+            Write-Host "Keeping the existing package and checksums for $Tag."
+          }
+
+          $Release = (& gh release view $Tag --repo $env:GH_REPO --json tagName,isDraft,isPrerelease,assets,url) |
+            ConvertFrom-Json
+          if (
+            $Release.tagName -ne $Tag -or
+            $Release.isDraft -or
+            -not $Release.isPrerelease
+          ) {
+            throw "Published release metadata does not preserve prerelease boundaries."
+          }
+          $PublishedAssets = @($Release.assets)
+          $MissingAssets = @(
+            $ExpectedNames | Where-Object {
+              $_ -notin @($PublishedAssets | ForEach-Object { $_.name })
+            }
+          )
+          $EmptyAssets = @(
+            $PublishedAssets | Where-Object {
+              $_.name -in $ExpectedNames -and [Int64]$_.size -le 0
+            }
+          )
+          if (
+            $MissingAssets.Count -ne 0 -or
+            $EmptyAssets.Count -ne 0 -or
+            $PublishedAssets.Count -lt $ExpectedNames.Count
+          ) {
+            throw "Published prerelease assets are missing or empty."
+          }
+          Write-Host "Published $Tag with $($ExpectedNames.Count) verified asset(s): $($Release.url)"

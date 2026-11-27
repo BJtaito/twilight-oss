@@ -1,0 +1,3 @@
+# TWILIGHT development input checks; not installed in the portable build.
+hypothesis==6.170.17
+sortedcontainers==2.4.0

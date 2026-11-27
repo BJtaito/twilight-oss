@@ -1,0 +1,33 @@
+{
+  "$schema": "../../../schemas/plugin-manifest.schema.json",
+  "schema_version": "1.0",
+  "id": "mandiant.capa",
+  "name": "capa",
+  "version": "1.0.0",
+  "description": "실행 파일의 기능과 ATT&CK 관련 capability를 규칙 기반으로 식별합니다.",
+  "category": "reversing",
+  "accepts": ["file", "pe", "elf", "dotnet"],
+  "runtime": "host",
+  "executable": "capa",
+  "arguments": ["-j", "{target}"],
+  "timeout_seconds": 600,
+  "output_format": "json",
+  "result_parser": "capa",
+  "risk": "read_only",
+  "permissions": {},
+  "environment": [],
+  "installation": {
+    "kind": "github-release",
+    "url": "https://github.com/mandiant/capa/releases",
+    "source_repository": "https://github.com/mandiant/capa",
+    "source_tag": "v9.4.0",
+    "tested_tool_version": "9.4.0",
+    "license": "Apache-2.0",
+    "assets": {
+      "windows-amd64": {
+        "asset_name": "capa-v9.4.0-windows.zip",
+        "executable_glob": "**/capa.exe"
+      }
+    }
+  }
+}

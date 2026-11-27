@@ -1,0 +1,32 @@
+{
+  "$schema": "../../../schemas/plugin-manifest.schema.json",
+  "schema_version": "1.0",
+  "id": "nsa.ghidra-headless",
+  "name": "Ghidra Headless",
+  "version": "1.0.0",
+  "description": "함수·타입·제어 흐름을 실제 C 의사코드로 복원하는 TWILIGHT 디컴파일 엔진입니다. 실행에는 64-bit JDK 21이 필요합니다.",
+  "category": "reversing",
+  "accepts": ["file", "pe", "elf"],
+  "runtime": "host",
+  "executable": "analyzeHeadless",
+  "arguments": [],
+  "timeout_seconds": 3600,
+  "output_format": "text",
+  "risk": "read_only",
+  "permissions": {
+    "network": false,
+    "target_write": false,
+    "target_execution": false
+  },
+  "environment": [],
+  "installation": {
+    "kind": "manual",
+    "role": "decompiler-backend",
+    "url": "https://github.com/NationalSecurityAgency/ghidra/releases",
+    "source_repository": "https://github.com/NationalSecurityAgency/ghidra",
+    "source_tag": "Ghidra_12.1.2_build",
+    "tested_tool_version": "12.1.2",
+    "license": "Apache-2.0",
+    "upstream_sha256": "b62e81a0390618466c019c60d8c2f796ced2509c4c1aea4a37644a77272cf99d"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "$schema": "../../../schemas/plugin-manifest.schema.json",
+  "schema_version": "1.0",
+  "id": "horsicq.die",
+  "name": "Detect It Easy (diec)",
+  "version": "1.0.0",
+  "description": "파일 형식, 컴파일러와 패커 단서를 로컬 파일에서 정적으로 식별합니다.",
+  "category": "reversing",
+  "accepts": ["file", "pe"],
+  "runtime": "host",
+  "executable": "diec",
+  "arguments": ["--json", "--", "{target}"],
+  "timeout_seconds": 30,
+  "output_format": "json",
+  "result_parser": "diec",
+  "risk": "read_only",
+  "permissions": {},
+  "environment": [],
+  "installation": {
+    "kind": "manual",
+    "url": "https://github.com/horsicq/DIE-engine/releases/tag/4.0.0",
+    "source_repository": "https://github.com/horsicq/DIE-engine",
+    "source_tag": "4.0.0",
+    "tested_tool_version": "4.0.0",
+    "license": "MIT"
+  }
+}

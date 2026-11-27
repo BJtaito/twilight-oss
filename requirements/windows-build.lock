@@ -1,0 +1,22 @@
+# TWILIGHT Windows portable-build dependency version lock.
+# Includes runtime, GUI, PEP 517 build, and PyInstaller distributions.
+altgraph==0.17.4
+capstone==5.0.9
+cffi==1.17.1
+lief==1.0.0
+packaging==24.2
+pefile==2023.2.7
+pycparser==2.22
+PyInstaller==6.11.1
+pyinstaller-hooks-contrib==2025.1
+PySide6==6.11.1
+PySide6_Addons==6.11.1
+PySide6_Essentials==6.11.1
+PyYAML==6.0.2
+pywin32-ctypes==0.2.3
+setuptools==75.8.0
+shiboken6==6.11.1
+simplejson==4.3.0
+wheel==0.45.1
+yara-x==1.24.0
+z3-solver==4.13.4.0

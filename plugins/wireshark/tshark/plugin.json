@@ -1,0 +1,26 @@
+{
+  "$schema": "../../../schemas/plugin-manifest.schema.json",
+  "schema_version": "1.0",
+  "id": "wireshark.tshark",
+  "name": "TShark",
+  "version": "1.0.0",
+  "description": "PCAP·PCAPNG를 오프라인으로 읽어 상세 Protocol Field를 JSON으로 해석합니다.",
+  "category": "forensics",
+  "accepts": ["pcap", "pcapng", "network-capture"],
+  "runtime": "host",
+  "executable": "tshark",
+  "arguments": ["-r", "{target}", "-n", "-T", "json", "-c", "10000"],
+  "timeout_seconds": 900,
+  "output_format": "json",
+  "result_parser": "tshark",
+  "risk": "read_only",
+  "permissions": {"network": false, "target_write": false, "target_execution": false},
+  "environment": [],
+  "installation": {
+    "kind": "manual",
+    "url": "https://www.wireshark.org/download.html",
+    "source_repository": "https://gitlab.com/wireshark/wireshark",
+    "tested_tool_version": "4.4.x",
+    "license": "GPL-2.0-or-later"
+  }
+}

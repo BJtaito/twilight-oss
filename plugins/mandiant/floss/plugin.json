@@ -1,0 +1,33 @@
+{
+  "$schema": "../../../schemas/plugin-manifest.schema.json",
+  "schema_version": "1.0",
+  "id": "mandiant.floss",
+  "name": "FLOSS",
+  "version": "1.0.0",
+  "description": "일반·Stack·Tight·복호화 문자열을 정적으로 추출하고 유형별로 해석합니다.",
+  "category": "reversing",
+  "accepts": ["file", "pe"],
+  "runtime": "host",
+  "executable": "floss",
+  "arguments": ["-j", "--", "{target}"],
+  "timeout_seconds": 900,
+  "output_format": "json",
+  "result_parser": "floss",
+  "risk": "read_only",
+  "permissions": {},
+  "environment": [],
+  "installation": {
+    "kind": "github-release",
+    "url": "https://github.com/mandiant/flare-floss/releases",
+    "source_repository": "https://github.com/mandiant/flare-floss",
+    "source_tag": "v3.1.1",
+    "tested_tool_version": "3.1.1",
+    "license": "Apache-2.0",
+    "assets": {
+      "windows-amd64": {
+        "asset_name": "floss-v3.1.1-windows.zip",
+        "executable_glob": "**/floss.exe"
+      }
+    }
+  }
+}

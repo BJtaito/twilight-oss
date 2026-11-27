@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.4",
+  "summary": "legacy integrated fixture",
+  "primary": {
+    "schema_version": "1.0",
+    "analysis_id": "fixture-integrated",
+    "target_path": "capture.pcap",
+    "target_name": "capture.pcap",
+    "started_at": "2026-01-01T00:00:00+00:00",
+    "finished_at": "2026-01-01T00:00:01+00:00",
+    "summary": "fixture",
+    "classification": {
+      "family": "network-capture",
+      "kind": "pcap",
+      "architecture": null,
+      "details": {}
+    },
+    "scanner_backend": "fixture",
+    "evidence": [],
+    "findings": [],
+    "recommendations": [],
+    "limitations": []
+  },
+  "plugin_results": [],
+  "network_evidence": []
+}

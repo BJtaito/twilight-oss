@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0",
+  "analysis_id": "fixture-primary",
+  "target_path": "sample.bin",
+  "target_name": "sample.bin",
+  "started_at": "2026-01-01T00:00:00+00:00",
+  "finished_at": "2026-01-01T00:00:01+00:00",
+  "summary": "fixture",
+  "classification": {
+    "family": "file",
+    "kind": "binary",
+    "architecture": null,
+    "details": {}
+  },
+  "scanner_backend": "fixture",
+  "evidence": [
+    {
+      "id": "file.sha256",
+      "source": "fixture",
+      "label": "SHA-256",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "findings": [
+    {
+      "id": "fixture.finding",
+      "title": "Fixture finding",
+      "severity": "info",
+      "confidence": "low",
+      "fact": "fixture",
+      "interpretation": "fixture",
+      "uncertainty": "fixture",
+      "evidence_ids": ["file.sha256"]
+    }
+  ],
+  "recommendations": [],
+  "limitations": []
+}

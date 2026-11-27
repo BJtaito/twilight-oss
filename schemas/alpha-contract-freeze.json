@@ -1,0 +1,71 @@
+{
+  "document_type": "twilight-alpha-contract-freeze",
+  "schema_version": "1.0",
+  "twilight_version": "0.1.0a80",
+  "status": "alpha-complete",
+  "completed_workflows": [
+    "a73",
+    "a74",
+    "a75",
+    "a76",
+    "a77",
+    "a78",
+    "a79",
+    "a80"
+  ],
+  "contracts": {
+    "authenticode-verification": {
+      "document_type": "twilight-authenticode-verification",
+      "current_version": "1.6",
+      "supported_versions": ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"],
+      "offline_policy_id": "windows-offline-authenticode-v1",
+      "online_policy_id": "windows-online-revocation-authenticode-v1"
+    },
+    "package-trust-policy": {
+      "document_type": "twilight-package-trust-policy",
+      "current_version": "1.2",
+      "supported_versions": ["1.0", "1.1", "1.2"],
+      "release_policy_id": "twilight-authenticode-release-v3"
+    },
+    "package-health-report": {
+      "document_type": "twilight-package-health-report",
+      "current_version": "1.5",
+      "supported_versions": ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"]
+    },
+    "update-check": {
+      "document_type": "twilight-update-check",
+      "current_version": "1.2",
+      "supported_versions": ["1.0", "1.1", "1.2"]
+    },
+    "update-stage": {
+      "document_type": "twilight-update-stage",
+      "current_version": "1.2",
+      "supported_versions": ["1.0", "1.1", "1.2"]
+    }
+  },
+  "required_gates": {
+    "source_ci": ["ubuntu-latest", "windows-latest"],
+    "windows_package": [
+      "portable-zip",
+      "source-authenticode-fixture",
+      "packaged-authenticode-fixture",
+      "catalog-fixture",
+      "package-lifecycle-smoke",
+      "gui-smoke",
+      "native-scanner-smoke"
+    ]
+  },
+  "approval_boundary": {
+    "trust_approval_stored_for_replay": false,
+    "revocation_network_approval_stored_for_replay": false,
+    "update_approvals_stored_for_replay": false,
+    "background_update_enabled": false,
+    "automatic_install_enabled": false
+  },
+  "non_claims": [
+    "Windows current-revocation evaluation proves direct OCSP or CRL server contact",
+    "a healthy or release-ready package proves file safety",
+    "GitHub Release metadata or an adjacent digest authenticates the publisher by itself",
+    "alpha completion is a stable API or production security certification"
+  ]
+}
