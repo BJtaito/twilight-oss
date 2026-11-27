@@ -1,0 +1,206 @@
+name: Public Windows release
+
+# Runs only in the public repository, only when started by hand. The build
+# job checks out the requested public commit with read-only permissions; the
+# release job alone receives contents: write to create the tag and the
+# prerelease with the public repository's GITHUB_TOKEN. An existing tag or
+# release is never moved or overwritten: fix forward with a new version.
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full 40-character SHA of the public main commit to build and tag
+        required: true
+        type: string
+      version:
+        description: Release version without the leading v (must match pyproject.toml), e.g. 0.2.0b55
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'BJtaito/twilight-oss'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    env:
+      RELEASE_COMMIT: ${{ inputs.commit }}
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Validate inputs
+        shell: pwsh
+        run: |
+          if ($env:RELEASE_COMMIT -cnotmatch '^[0-9a-f]{40}$') { throw "commit must be a full lowercase 40-character SHA." }
+          if ($env:RELEASE_VERSION -cnotmatch '^0\.2\.0b[0-9]+$') { throw "version must look like 0.2.0bNN." }
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify commit and version
+        shell: pwsh
+        run: |
+          $Head = (git rev-parse HEAD).Trim()
+          if ($Head -cne $env:RELEASE_COMMIT) { throw "Checked-out commit does not match the requested commit." }
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor $env:RELEASE_COMMIT FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw "The requested commit is not on the public main branch." }
+          $Versions = python -c "import pathlib, re, tomllib; p = tomllib.loads(pathlib.Path('pyproject.toml').read_text(encoding='utf-8'))['project']['version']; i = re.search(r'__version__\s*=\s*[\x22\x27]([^\x22\x27]+)', pathlib.Path('backend/twilight/__init__.py').read_text(encoding='utf-8')).group(1); print(p, i)"
+          if ($LASTEXITCODE -ne 0) { throw "Could not read the project version." }
+          $Project, $Package = $Versions -split ' '
+          if ($Project -cne $env:RELEASE_VERSION -or $Package -cne $env:RELEASE_VERSION) {
+            throw "pyproject.toml ($Project) and twilight.__version__ ($Package) must both equal $env:RELEASE_VERSION."
+          }
+          Write-Host "Building $env:RELEASE_VERSION from $Head."
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned build dependencies
+        run: |
+          python -m pip install -r requirements/windows-build.lock
+          python -m pip install --no-deps --no-build-isolation -e .
+          python -m twilight source-build lock-check . --profile windows-build --installed
+      - name: Test Python code
+        run: python -m unittest discover -s tests
+      - name: Build portable and source ZIPs
+        shell: powershell
+        run: .\scripts\build_windows_portable.ps1 -OutputDirectory artifacts
+      - name: Verify archives, checksums and notices
+        shell: pwsh
+        run: |
+          $Names = @(
+            "Twilight-windows-x64-$env:RELEASE_VERSION.zip",
+            "Twilight-source-$env:RELEASE_VERSION.zip"
+          )
+          New-Item -ItemType Directory -Path release | Out-Null
+          foreach ($Name in $Names) {
+            $Zip = Join-Path artifacts $Name
+            if (-not (Test-Path -LiteralPath $Zip -PathType Leaf)) { throw "Missing archive: $Name" }
+            $Expected = ((Get-Content -LiteralPath "$Zip.sha256" -Raw).Trim() -split '\s+')[0]
+            $Actual = (Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($Expected -cne $Actual) { throw "Checksum file does not match $Name." }
+            Copy-Item -LiteralPath $Zip, "$Zip.sha256" -Destination release
+          }
+          python -m twilight source-build verify (Join-Path release $Names[1]) --source-root .
+          if ($LASTEXITCODE -ne 0) { throw "Source archive does not match the checked-out commit." }
+          python -I -c "import sys, zipfile; names = sys.argv[1:]; missing = [f'{n}:{f}' for n in names for f in ('LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md') if f not in {e.replace(chr(92), '/') for e in zipfile.ZipFile(n).namelist()}]; sys.exit('missing notices: ' + ', '.join(missing) if missing else 0)" @($Names | ForEach-Object { Join-Path release $_ })
+          if ($LASTEXITCODE -ne 0) { throw "A release archive is missing LICENSE, NOTICE or THIRD_PARTY_NOTICES.md." }
+          Get-ChildItem release | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-release
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    if: github.repository == 'BJtaito/twilight-oss'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_COMMIT: ${{ inputs.commit }}
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-release
+          path: release
+      - name: Verify downloaded checksums
+        working-directory: release
+        run: |
+          set -euo pipefail
+          ls -l
+          test "$(ls | wc -l)" -eq 4
+          sha256sum --check --strict -- *.sha256
+      - name: Create tag and prerelease
+        run: |
+          set -euo pipefail
+          tag="v${RELEASE_VERSION}"
+          if gh api "repos/${GH_REPO}/git/ref/tags/${tag}" >/dev/null 2>&1; then
+            echo "::error::${tag} already exists; release a new version instead of moving it."
+            exit 1
+          fi
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            echo "::error::A release named ${tag} already exists."
+            exit 1
+          fi
+          cat > notes.md <<EOF
+          TWILIGHT ${RELEASE_VERSION} beta for authorized CTF, defensive analysis, and testing (Twilight Open Source Project).
+
+          Built from ${RELEASE_COMMIT}. This is a development-unsigned prerelease: verify the SHA-256 files before use. Licensed under Apache-2.0; see LICENSE, NOTICE and THIRD_PARTY_NOTICES.md inside each archive.
+          EOF
+          gh release create "${tag}" \
+            --target "${RELEASE_COMMIT}" \
+            --title "TWILIGHT ${RELEASE_VERSION} beta (development unsigned)" \
+            --prerelease \
+            --notes-file notes.md \
+            release/*
+          tagged="$(gh api "repos/${GH_REPO}/commits/${tag}" --jq .sha)"
+          if [ "${tagged}" != "${RELEASE_COMMIT}" ]; then
+            echo "::error::${tag} points to ${tagged}, expected ${RELEASE_COMMIT}."
+            exit 1
+          fi
+
+  verify:
+    needs: release
+    if: github.repository == 'BJtaito/twilight-oss'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      RELEASE_COMMIT: ${{ inputs.commit }}
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned runtime dependencies
+        run: python -m pip install -r requirements/runtime.lock
+      - name: Download the published assets anonymously
+        run: |
+          set -euo pipefail
+          mkdir published
+          cd published
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${RELEASE_VERSION}"
+          for name in "Twilight-windows-x64-${RELEASE_VERSION}.zip" "Twilight-source-${RELEASE_VERSION}.zip"; do
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors -o "${name}" "${base}/${name}"
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors -o "${name}.sha256" "${base}/${name}.sha256"
+          done
+          sha256sum --check --strict -- *.sha256
+          python -I -c "import sys, zipfile; names = sys.argv[1:]; missing = [f'{n}:{f}' for n in names for f in ('LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md') if f not in {e.replace(chr(92), '/') for e in zipfile.ZipFile(n).namelist()}]; sys.exit('missing notices: ' + ', '.join(missing) if missing else 0)" *.zip
+      - name: Check the public feed without a token and save the JSON
+        run: |
+          set -euo pipefail
+          env -u GH_TOKEN -u GITHUB_TOKEN -u TWILIGHT_GITHUB_TOKEN PYTHONPATH=backend \
+            python -m twilight update check --approve-network --json-report update-check.json
+          python -I - <<'EOF'
+          import json, os
+          report = json.load(open("update-check.json", encoding="utf-8"))
+          feed = report["feed"]
+          assert feed["repository"] == "BJtaito/twilight-oss", feed["repository"]
+          assert feed["authenticated"] is False, feed["authenticated"]
+          assert feed["latest_version"] == os.environ["RELEASE_VERSION"], feed["latest_version"]
+          print("anonymous update check:", report["status"], "latest", feed["latest_version"])
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-update-check
+          path: update-check.json
+          if-no-files-found: error
+          retention-days: 30
